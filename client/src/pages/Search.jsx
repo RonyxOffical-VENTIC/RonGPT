@@ -6,9 +6,9 @@ import { relativeTime } from '../lib/format.js';
 import { Icon } from '../components/icons.jsx';
 import { EmptyState, ErrorState, PageHeader, SearchInput, SkeletonList, cx, useDebounced } from '../components/ui.jsx';
 import { TYPE_META } from '../components/CommandPalette.jsx';
-
+import { t, tk } from '../i18n/index.js';
 const FILTERS = [
-  ['all', 'All'], ['chats', 'Chats'], ['documents', 'Documents'], ['projects', 'Projects'], ['files', 'Files'], ['tables', 'Tables'], ['artifacts', 'Artifacts'],
+  ['all', tk('All')], ['chats', tk('Chats')], ['documents', tk('Documents')], ['projects', tk('Projects')], ['files', tk('Files')], ['tables', tk('Tables')], ['artifacts', tk('Artifacts')],
 ];
 
 function highlight(text, q) {
@@ -59,23 +59,23 @@ export default function SearchPage() {
   return (
     <div className="page">
       <div className="page-inner narrow">
-        <PageHeader title="Search" description="Search across chats, documents, projects, files, tables and artifacts." />
-        <div className="search-big"><SearchInput value={q} onChange={setQ} placeholder="Search everything" autoFocus inputRef={inputRef} /></div>
-        <div className="filter-chips" role="group" aria-label="Result type">
+        <PageHeader title={t('Search')} description={t('Search across chats, documents, projects, files, tables and artifacts.')} />
+        <div className="search-big"><SearchInput value={q} onChange={setQ} placeholder={t('Search everything')} autoFocus inputRef={inputRef} /></div>
+        <div className="filter-chips" role="group" aria-label={t('Result type')}>
           {FILTERS.map(([v, l]) => (
-            <button key={v} type="button" className={cx('chip-btn', filter === v && 'is-active')} aria-pressed={filter === v} onClick={() => setFilter(v)}>{l}</button>
+            <button key={v} type="button" className={cx('chip-btn', filter === v && 'is-active')} aria-pressed={filter === v} onClick={() => setFilter(v)}>{t(l)}</button>
           ))}
         </div>
         {!debounced && recent.length > 0 && settings.search_recent_enabled !== false && (
           <div className="recent-searches">
-            <div className="row-between"><h3>Recent searches</h3><button type="button" className="subtle-link" onClick={() => { clearRecentSearches(); setRecent([]); }}>Clear</button></div>
+            <div className="row-between"><h3>{t('Recent searches')}</h3><button type="button" className="subtle-link" onClick={() => { clearRecentSearches(); setRecent([]); }}>{t('Clear')}</button></div>
             {recent.map((r) => <button key={r} type="button" className="recent-search" onClick={() => setQ(r)}><Icon name="history" size={14} />{r}</button>)}
           </div>
         )}
-        {!debounced && !recent.length && <p className="muted center-text">Tip: press Ctrl+K anywhere for quick search and commands.</p>}
+        {!debounced && !recent.length && <p className="muted center-text">{t('Tip: press Ctrl+K anywhere for quick search and commands.')}</p>}
         {error && <ErrorState error={error} />}
         {debounced && !results && !error && <SkeletonList rows={5} />}
-        {results && results.length === 0 && <EmptyState icon="search" title={`No results for "${debounced}"`}>Try a different term or filter.</EmptyState>}
+        {results && results.length === 0 && <EmptyState icon="search" title={t('No results for "{debounced}"', { debounced })}>{t('Try a different term or filter.')}</EmptyState>}
         {results && results.length > 0 && (
           <ul className="search-results">
             {results.map((r) => (
@@ -86,7 +86,7 @@ export default function SearchPage() {
                     <span className="resource-title">{highlight(r.title, debounced)}</span>
                     {r.snippet && <span className="search-snippet">{highlight(r.snippet, debounced)}</span>}
                   </span>
-                  <span className="resource-time">{TYPE_META[r.type].label}{r.archived ? ' · archived' : ''}<br />{relativeTime(r.updated_at)}</span>
+                  <span className="resource-time">{t(TYPE_META[r.type].label)}{r.archived ? t(' · archived') : ''}<br />{relativeTime(r.updated_at)}</span>
                 </Link>
               </li>
             ))}

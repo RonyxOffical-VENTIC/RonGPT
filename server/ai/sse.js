@@ -1,3 +1,5 @@
+import { tr } from '../lib/i18n.js';
+
 // Minimal Server-Sent Events reader for streaming HTTP responses (fetch API).
 export async function* readSse(response, signal) {
   const reader = response.body.getReader();
@@ -41,7 +43,7 @@ export async function errorFromResponse(response) {
   } catch {
     /* not json */
   }
-  const err = new Error(`Provider returned HTTP ${response.status}${message ? `: ${String(message).slice(0, 500)}` : ''}`);
+  const err = new Error(tr('Provider returned HTTP {status}', { status: response.status }) + (message ? `: ${String(message).slice(0, 500)}` : ''));
   err.status = response.status;
   return err;
 }

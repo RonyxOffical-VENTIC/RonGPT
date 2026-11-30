@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, setUnauthorizedHandler } from './api.js';
 import { setLocale } from './format.js';
+import { setLanguage } from '../i18n/index.js';
 import { setToastsQuiet } from '../components/ui.jsx';
 
 const AppContext = createContext(null);
@@ -50,11 +51,13 @@ export function AppProvider({ children }) {
   const themePref = settings.theme || boot?.app?.defaultTheme || 'system';
 
   useEffect(() => {
-    const lang = settings.language || boot?.app?.defaultLanguage;
-    setLocale(lang);
-    if (lang) document.documentElement.lang = lang;
+    // Interface language: personal choice, else the workspace default (only once signed in,
+    // so the installer and sign-in pages keep the language chosen in this browser).
+    const lang = settings.language || (boot?.user ? boot?.app?.defaultLanguage : null);
+    if (lang) setLanguage(lang);
+    setLocale(lang === 'en' ? 'en-GB' : 'de-DE');
     setToastsQuiet(settings.notifications_toasts === false);
-  }, [settings.language, settings.notifications_toasts, boot?.app?.defaultLanguage]);
+  }, [settings.language, settings.notifications_toasts, boot?.app?.defaultLanguage, boot?.user]);
 
   useEffect(() => {
     applyTheme(themePref, settings);

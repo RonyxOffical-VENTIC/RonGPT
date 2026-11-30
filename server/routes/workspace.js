@@ -6,11 +6,12 @@ import { validate, v } from '../lib/validate.js';
 import { uuid } from '../lib/crypto.js';
 import { requirePermission } from '../middleware/auth.js';
 import { audit } from '../lib/log.js';
+import { tr } from '../lib/i18n.js';
 
 async function assertProject(req, projectId) {
   if (!projectId) return;
   const p = await db().get('SELECT id FROM projects WHERE id = ? AND user_id = ?', [projectId, req.user.id]);
-  if (!p) throw badRequest('Project not found.');
+  if (!p) throw badRequest(tr('Project not found.'));
 }
 
 function listQuery(req, table, columns, orderBy = 'updated_at DESC') {
@@ -60,13 +61,13 @@ export function projectsRouter() {
 
   r.get('/:id', ah(async (req, res) => {
     const p = await db().get('SELECT * FROM projects WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!p) throw notFound('Project not found.');
+    if (!p) throw notFound(tr('Project not found.'));
     res.json({ ...p, archived: Boolean(p.archived) });
   }));
 
   r.patch('/:id', ah(async (req, res) => {
     const p = await db().get('SELECT * FROM projects WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!p) throw notFound('Project not found.');
+    if (!p) throw notFound(tr('Project not found.'));
     const input = validate({ name: p.name, ...req.body }, schema);
     await db().run('UPDATE projects SET name = ?, description = ?, instructions = ?, archived = ?, updated_at = ? WHERE id = ?',
       [input.name, input.description ?? p.description, input.instructions ?? p.instructions, input.archived ?? Boolean(p.archived), Date.now(), p.id]);
@@ -76,7 +77,7 @@ export function projectsRouter() {
   // Deleting a project keeps its contents unless delete_contents is set.
   r.delete('/:id', ah(async (req, res) => {
     const p = await db().get('SELECT * FROM projects WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!p) throw notFound('Project not found.');
+    if (!p) throw notFound(tr('Project not found.'));
     const deleteContents = req.query.delete_contents === '1';
     await db().transaction(async (tx) => {
       for (const t of ['conversations', 'documents', 'data_tables', 'artifacts']) {
@@ -133,13 +134,13 @@ export function documentsRouter() {
       'SELECT d.*, p.name AS project_name FROM documents d LEFT JOIN projects p ON p.id = d.project_id WHERE d.id = ? AND d.user_id = ?',
       [req.params.id, req.user.id],
     );
-    if (!d) throw notFound('Document not found.');
+    if (!d) throw notFound(tr('Document not found.'));
     res.json(d);
   }));
 
   r.patch('/:id', ah(async (req, res) => {
     const d = await db().get('SELECT * FROM documents WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!d) throw notFound('Document not found.');
+    if (!d) throw notFound(tr('Document not found.'));
     const input = validate(req.body, schema);
     if (input.project_id !== undefined) await assertProject(req, input.project_id);
     const next = {
@@ -156,7 +157,7 @@ export function documentsRouter() {
 
   r.post('/:id/duplicate', ah(async (req, res) => {
     const d = await db().get('SELECT * FROM documents WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!d) throw notFound('Document not found.');
+    if (!d) throw notFound(tr('Document not found.'));
     const ts = Date.now();
     const id = uuid();
     await db().run(
@@ -168,7 +169,7 @@ export function documentsRouter() {
 
   r.delete('/:id', ah(async (req, res) => {
     const result = await db().run('DELETE FROM documents WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!result.changes) throw notFound('Document not found.');
+    if (!result.changes) throw notFound(tr('Document not found.'));
     res.json({ ok: true });
   }));
 
@@ -180,7 +181,7 @@ const MAX_COLUMNS = 200;
 const MAX_ROWS = 50_000;
 
 function cleanColumns(columns) {
-  if (!Array.isArray(columns) || columns.length > MAX_COLUMNS) throw badRequest(`Tables support up to ${MAX_COLUMNS} columns.`);
+  if (!Array.isArray(columns) || columns.length > MAX_COLUMNS) throw badRequest(tr('Tables support up to {MAX_COLUMNS} columns.', { MAX_COLUMNS }));
   return columns.map((c) => ({
     id: String(c.id || uuid()).slice(0, 64),
     name: String(c.name ?? '').slice(0, 120) || 'Column',
@@ -190,7 +191,7 @@ function cleanColumns(columns) {
 }
 
 function cleanRows(rows, columns) {
-  if (!Array.isArray(rows) || rows.length > MAX_ROWS) throw badRequest(`Tables support up to ${MAX_ROWS.toLocaleString()} rows.`);
+  if (!Array.isArray(rows) || rows.length > MAX_ROWS) throw badRequest(tr('Tables support up to {v0} rows.', { v0: MAX_ROWS.toLocaleString() }));
   const ids = columns.map((c) => c.id);
   return rows.map((row) => {
     const out = { _id: String(row?._id || uuid()).slice(0, 64) };
@@ -244,14 +245,14 @@ export function tablesRouter() {
       'SELECT t.*, p.name AS project_name FROM data_tables t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ? AND t.user_id = ?',
       [req.params.id, req.user.id],
     );
-    if (!t) throw notFound('Table not found.');
+    if (!t) throw notFound(tr('Table not found.'));
     const data = await db().get('SELECT rows_json FROM table_data WHERE table_id = ?', [t.id]);
     res.json({ ...t, columns: parseJson(t.columns_json, []), rows: parseJson(data?.rows_json, []), columns_json: undefined });
   }));
 
   r.put('/:id', ah(async (req, res) => {
     const t = await db().get('SELECT * FROM data_tables WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!t) throw notFound('Table not found.');
+    if (!t) throw notFound(tr('Table not found.'));
     const input = validate(req.body, {
       name: v.string({ max: 200 }), description: v.string({ max: 2000 }), project_id: v.nullableId(), columns: v.any(), rows: v.any(),
     });
@@ -275,7 +276,7 @@ export function tablesRouter() {
 
   r.delete('/:id', ah(async (req, res) => {
     const result = await db().run('DELETE FROM data_tables WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!result.changes) throw notFound('Table not found.');
+    if (!result.changes) throw notFound(tr('Table not found.'));
     res.json({ ok: true });
   }));
 
@@ -318,7 +319,7 @@ export function artifactsRouter() {
     await assertProject(req, input.project_id);
     if (input.conversation_id) {
       const c = await db().get('SELECT id, project_id FROM conversations WHERE id = ? AND user_id = ?', [input.conversation_id, req.user.id]);
-      if (!c) throw badRequest('Conversation not found.');
+      if (!c) throw badRequest(tr('Conversation not found.'));
       if (input.project_id === undefined) input.project_id = c.project_id;
     }
     const ts = Date.now();
@@ -342,23 +343,23 @@ export function artifactsRouter() {
       'SELECT a.*, p.name AS project_name FROM artifacts a LEFT JOIN projects p ON p.id = a.project_id WHERE a.id = ? AND a.user_id = ?',
       [req.params.id, req.user.id],
     );
-    if (!a) throw notFound('Artifact not found.');
+    if (!a) throw notFound(tr('Artifact not found.'));
     const versions = await db().all('SELECT id, version, title, note, created_at FROM artifact_versions WHERE artifact_id = ? ORDER BY version DESC', [a.id]);
     res.json({ ...a, versions });
   }));
 
   r.get('/:id/versions/:version', ah(async (req, res) => {
     const a = await db().get('SELECT id FROM artifacts WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!a) throw notFound('Artifact not found.');
+    if (!a) throw notFound(tr('Artifact not found.'));
     const ver = await db().get('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?', [a.id, Number(req.params.version)]);
-    if (!ver) throw notFound('Version not found.');
+    if (!ver) throw notFound(tr('Version not found.'));
     res.json(ver);
   }));
 
   // Saving content creates a new version; metadata-only edits do not.
   r.patch('/:id', ah(async (req, res) => {
     const a = await db().get('SELECT * FROM artifacts WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!a) throw notFound('Artifact not found.');
+    if (!a) throw notFound(tr('Artifact not found.'));
     const input = validate(req.body, schema);
     if (input.project_id !== undefined) await assertProject(req, input.project_id);
     const ts = Date.now();
@@ -380,7 +381,7 @@ export function artifactsRouter() {
 
   r.delete('/:id', ah(async (req, res) => {
     const result = await db().run('DELETE FROM artifacts WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!result.changes) throw notFound('Artifact not found.');
+    if (!result.changes) throw notFound(tr('Artifact not found.'));
     res.json({ ok: true });
   }));
 

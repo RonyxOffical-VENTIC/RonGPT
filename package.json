@@ -7,7 +7,8 @@
     "build": "vite build --config client/vite.config.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "installer:reset": "node scripts/reset-installer.js",
-    "test": "node --test --disable-warning=ExperimentalWarning \"tests/**/*.test.js\""
+    "test": "node scripts/i18n/check.mjs && node --test --disable-warning=ExperimentalWarning \"tests/**/*.test.js\"",
+    "i18n:check": "node scripts/i18n/check.mjs"
   },
   "author": "Ronyx",
   "license": "UNLICENSED",

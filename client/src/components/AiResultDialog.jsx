@@ -5,7 +5,7 @@ import { runAiTask } from '../lib/aiTask.js';
 import Markdown from './Markdown.jsx';
 import { Alert, Button, Modal, Spinner } from './ui.jsx';
 import { AiNotice } from '../pages/Chat.jsx';
-
+import { t } from '../i18n/index.js';
 export default function AiResultDialog({ request, onClose, actions = [] }) {
   const [text, setText] = useState('');
   const [error, setError] = useState(null);
@@ -35,16 +35,16 @@ export default function AiResultDialog({ request, onClose, actions = [] }) {
     <Modal open={Boolean(request)} onClose={() => { ctrl.current?.abort(); onClose(); }} title={request?.title} size="lg"
       footer={(
         <>
-          {running && <Button variant="ghost" onClick={() => ctrl.current?.abort()}>Stop</Button>}
-          <Button variant="ghost" onClick={() => { ctrl.current?.abort(); onClose(); }}>Close</Button>
+          {running && <Button variant="ghost" onClick={() => ctrl.current?.abort()}>{t('Stop')}</Button>}
+          <Button variant="ghost" onClick={() => { ctrl.current?.abort(); onClose(); }}>{t('Close')}</Button>
           {!running && text && actions.map((a) => (
             <Button key={a.label} variant={a.primary ? 'primary' : 'secondary'} onClick={() => { a.onClick(text); onClose(); }}>{a.label}</Button>
           ))}
         </>
       )}>
       {notConfigured && <AiNotice compact />}
-      {error && <Alert tone="error" title="The AI action failed">{error}</Alert>}
-      {!notConfigured && !error && !text && running && <div className="center-pad"><Spinner /> <span className="muted">Waiting for the model…</span></div>}
+      {error && <Alert tone="error" title={t('The AI action failed')}>{error}</Alert>}
+      {!notConfigured && !error && !text && running && <div className="center-pad"><Spinner /> <span className="muted">{t('Waiting for the model…')}</span></div>}
       {text && <div className="ai-result"><Markdown content={text} /></div>}
     </Modal>
   );

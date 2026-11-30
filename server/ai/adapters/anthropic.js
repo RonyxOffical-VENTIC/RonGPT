@@ -1,5 +1,6 @@
 // Adapter for the Anthropic Messages API protocol.
 import { readSse, errorFromResponse } from '../sse.js';
+import { tr } from '../../lib/i18n.js';
 
 function headers(provider) {
   return {
@@ -45,7 +46,7 @@ export const anthropicAdapter = {
     if (!res.ok) throw await errorFromResponse(res);
     const body = await res.json().catch(() => ({}));
     const ids = Array.isArray(body.data) ? body.data.map((m) => m.id).filter(Boolean) : [];
-    return { message: `Connected. The endpoint reported ${ids.length} model identifier(s).`, discovered: ids };
+    return { message: tr('Connected. The endpoint reported {count} model identifier(s).', { count: ids.length }), discovered: ids };
   },
 
   async *streamChat({ provider, model, messages, system, signal, maxTokens, temperature }) {
@@ -77,7 +78,7 @@ export const anthropicAdapter = {
       else if (j.type === 'message_delta') {
         if (j.delta?.stop_reason) stopReason = j.delta.stop_reason;
         if (j.usage) Object.assign(usage, j.usage);
-      } else if (j.type === 'error') throw new Error(j.error?.message || 'Provider stream error');
+      } else if (j.type === 'error') throw new Error(j.error?.message || tr('Provider stream error'));
     }
     if (Object.keys(usage).length) yield { type: 'usage', usage };
     yield { type: 'done', stopReason };

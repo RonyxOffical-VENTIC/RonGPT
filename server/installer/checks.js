@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import { DATA_DIR, LOG_DIR, CLIENT_DIST, ROOT_DIR } from '../config.js';
+import { tr } from '../lib/i18n.js';
 
 const MIN_NODE = [22, 13, 0];
 
@@ -51,12 +52,13 @@ function formatBytes(n) {
 
 export async function runRequirementChecks(req, { storagePath } = {}) {
   const checks = [];
-  const add = (group, name, status, detail, critical = false) => checks.push({ group, name, status, detail, critical });
+  // Plain strings are translated here; dynamic details are translated where they are built.
+  const add = (group, name, status, detail, critical = false) => checks.push({ group: tr(group), name: tr(name), status, detail: tr(detail), critical });
 
   // Runtime
   const nodeVer = process.versions.node.split('.').map(Number);
   add('Runtime', 'Node.js version', cmpVersion(nodeVer, MIN_NODE) >= 0 ? 'pass' : 'fail',
-    `Detected ${process.versions.node}; requires ${MIN_NODE.join('.')} or newer.`, true);
+    tr('Detected {version}; requires {min} or newer.', { version: process.versions.node, min: MIN_NODE.join('.') }), true);
   add('Runtime', 'Platform', 'pass', `${os.type()} ${os.release()} (${process.arch})`);
 
   let cryptoOk = true;
@@ -75,7 +77,7 @@ export async function runRequirementChecks(req, { storagePath } = {}) {
   const deps = [['express', true], ['multer', true]];
   for (const [name, critical] of deps) {
     const ok = await moduleAvailable(name);
-    add('Dependencies', `Package: ${name}`, ok ? 'pass' : 'fail', ok ? 'Installed.' : 'Missing. Run npm install.', critical);
+    add('Dependencies', tr('Package: {name}', { name }), ok ? 'pass' : 'fail', ok ? 'Installed.' : 'Missing. Run npm install.', critical);
   }
 
   // Database drivers
@@ -104,23 +106,23 @@ export async function runRequirementChecks(req, { storagePath } = {}) {
     const st = fs.statfsSync(DATA_DIR);
     const free = st.bavail * st.bsize;
     const status = free < 200 * 1024 ** 2 ? 'fail' : free < 1024 ** 3 ? 'warn' : 'pass';
-    add('Filesystem', 'Free disk space', status, `${formatBytes(free)} available on the data volume.`, true);
+    add('Filesystem', 'Free disk space', status, tr('{free} available on the data volume.', { free: formatBytes(free) }), true);
   } catch (err) {
-    add('Filesystem', 'Free disk space', 'warn', `Could not determine: ${err.message}`);
+    add('Filesystem', 'Free disk space', 'warn', tr('Could not determine: {error}', { error: err.message }));
   }
 
   // Server
   const freeMem = os.freemem();
   add('Server', 'Available memory', freeMem < 256 * 1024 ** 2 ? 'warn' : 'pass',
-    `${formatBytes(freeMem)} free of ${formatBytes(os.totalmem())}.`);
+    tr('{free} free of {total}.', { free: formatBytes(freeMem), total: formatBytes(os.totalmem()) }));
   const distOk = fs.existsSync(path.join(CLIENT_DIST, 'index.html'));
   add('Server', 'Web client build', distOk ? 'pass' : 'warn',
     distOk ? 'Production build found.' : 'No production build found. Run npm run build before deploying.');
 
   // Environment
-  const env = process.env.NODE_ENV || 'not set';
+  const env = process.env.NODE_ENV || tr('not set');
   add('Environment', 'NODE_ENV', env === 'production' ? 'pass' : 'warn',
-    env === 'production' ? 'production' : `${env}. Set NODE_ENV=production for deployments.`);
+    env === 'production' ? 'production' : tr('{env}. Set NODE_ENV=production for deployments.', { env }));
   add('Environment', 'Secret key source', 'pass',
     process.env.RONGPT_SECRET ? 'RONGPT_SECRET environment variable.' : 'A key file will be generated in the data directory.');
   add('Environment', 'Existing configuration', fs.existsSync(path.join(DATA_DIR, 'config.json')) ? 'warn' : 'pass',
@@ -134,7 +136,7 @@ export async function runRequirementChecks(req, { storagePath } = {}) {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
   add('Network', 'Connection security', https ? 'pass' : local ? 'pass' : 'warn',
     https ? 'Served over HTTPS.' : local ? 'Local connection.' : 'Served over plain HTTP. Use HTTPS in production.');
-  add('Network', 'Listening address', 'pass', `${host || 'unknown host'} (port ${req.socket?.localPort ?? 'unknown'})`);
+  add('Network', 'Listening address', 'pass', tr('{host} (port {port})', { host: host || tr('unknown host'), port: req.socket?.localPort ?? tr('unknown') }));
   try {
     await Promise.race([
       dns.lookup('example.com'),
@@ -142,7 +144,7 @@ export async function runRequirementChecks(req, { storagePath } = {}) {
     ]);
     add('Network', 'Outbound DNS resolution', 'pass', 'External hostnames resolve. Cloud AI providers can be reached.');
   } catch (err) {
-    add('Network', 'Outbound DNS resolution', 'warn', `Failed (${err.message}). Only local AI endpoints will be reachable.`);
+    add('Network', 'Outbound DNS resolution', 'warn', tr('Failed ({error}). Only local AI endpoints will be reachable.', { error: err.message }));
   }
 
   const canContinue = !checks.some((c) => c.critical && c.status === 'fail');

@@ -9,6 +9,7 @@ import { getAppSettings, getUserSettings } from '../lib/settings.js';
 import { resolveModel, streamCompletion } from '../ai/registry.js';
 import { buildHistory, buildSystemPrompt } from '../ai/context.js';
 import { audit, systemLog } from '../lib/log.js';
+import { tr } from '../lib/i18n.js';
 
 function shapeConversation(c) {
   return {
@@ -26,7 +27,7 @@ function shapeMessage(m) {
 
 async function ownConversation(req, id) {
   const c = await db().get('SELECT * FROM conversations WHERE id = ? AND user_id = ?', [id, req.user.id]);
-  if (!c) throw notFound('Conversation not found.');
+  if (!c) throw notFound(tr('Conversation not found.'));
   return c;
 }
 
@@ -41,7 +42,7 @@ async function attachmentRefs(userId, ids) {
     `SELECT id, name, ext, size, category, parse_status FROM files WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
     [userId, ...ids],
   );
-  if (rows.length !== ids.length) throw badRequest('One or more attachments were not found.');
+  if (rows.length !== ids.length) throw badRequest(tr('One or more attachments were not found.'));
   return rows.map((f) => ({ id: f.id, name: f.name, ext: f.ext, size: f.size, category: f.category, parse_status: f.parse_status }));
 }
 
@@ -86,7 +87,7 @@ async function streamAssistant(req, res, conversation, resolved, { userSeq, pref
   try {
     const system = await buildSystemPrompt(user.id, conversation.project_id);
     const messages = await buildHistory(user.id, conversation.id, resolved.model.capabilities, userSeq);
-    if (!messages.length) throw new Error('There is no user message to respond to.');
+    if (!messages.length) throw new Error(tr('There is no user message to respond to.'));
     for await (const evt of streamCompletion({ resolved, messages, system, signal: controller.signal })) {
       if (evt.type === 'text') {
         content += evt.text;
@@ -98,7 +99,7 @@ async function streamAssistant(req, res, conversation, resolved, { userSeq, pref
     if (controller.signal.aborted) status = 'stopped';
     else {
       status = 'error';
-      error = err.name === 'TimeoutError' ? 'The AI provider did not respond in time.' : err.message;
+      error = err.name === 'TimeoutError' ? tr('The AI provider did not respond in time.') : err.message;
       systemLog('warn', 'Chat completion failed', { error: error, model: resolved.model.id });
     }
   }
@@ -140,7 +141,7 @@ export function conversationsRouter() {
     });
     if (input.project_id) {
       const p = await db().get('SELECT id FROM projects WHERE id = ? AND user_id = ?', [input.project_id, req.user.id]);
-      if (!p) throw badRequest('Project not found.');
+      if (!p) throw badRequest(tr('Project not found.'));
     }
     const ts = Date.now();
     const id = uuid();
@@ -166,7 +167,7 @@ export function conversationsRouter() {
     });
     if (input.project_id) {
       const p = await db().get('SELECT id FROM projects WHERE id = ? AND user_id = ?', [input.project_id, req.user.id]);
-      if (!p) throw badRequest('Project not found.');
+      if (!p) throw badRequest(tr('Project not found.'));
     }
     const next = { ...c, ...input };
     if (input.title !== undefined && !input.title) next.title = 'Untitled chat';
@@ -201,7 +202,7 @@ export function conversationsRouter() {
       attachments: v.array({ of: (x) => (typeof x === 'string' && x.length <= 64 ? [x] : [undefined, 'Invalid attachment']), max: 20 }),
       model_id: v.nullableId(),
     });
-    if (!input.content?.trim() && !input.attachments?.length) throw badRequest('Message is empty.');
+    if (!input.content?.trim() && !input.attachments?.length) throw badRequest(tr('Message is empty.'));
     const us = await getUserSettings(req.user.id);
     // Resolve before saving anything, so a missing provider leaves no orphan message.
     const resolved = await resolveModel(input.model_id || c.model_id, us.default_model_id);
@@ -233,7 +234,7 @@ export function conversationsRouter() {
     const c = await ownConversation(req, req.params.id);
     const input = validate(req.body, { message_id: v.string({ required: true, max: 64 }), model_id: v.nullableId() });
     const target = await db().get('SELECT * FROM messages WHERE id = ? AND conversation_id = ?', [input.message_id, c.id]);
-    if (!target || target.role !== 'assistant') throw badRequest('Only assistant replies can be regenerated.');
+    if (!target || target.role !== 'assistant') throw badRequest(tr('Only assistant replies can be regenerated.'));
     const us = await getUserSettings(req.user.id);
     const resolved = await resolveModel(input.model_id || target.model_id || c.model_id, us.default_model_id);
     await db().run('DELETE FROM messages WHERE conversation_id = ? AND seq >= ?', [c.id, target.seq]);
@@ -245,7 +246,7 @@ export function conversationsRouter() {
     const c = await ownConversation(req, req.params.id);
     const input = validate(req.body, { content: v.text({ required: true, max: 500_000 }), model_id: v.nullableId() });
     const target = await db().get('SELECT * FROM messages WHERE id = ? AND conversation_id = ?', [req.params.mid, c.id]);
-    if (!target || target.role !== 'user') throw badRequest('Only your own messages can be edited.');
+    if (!target || target.role !== 'user') throw badRequest(tr('Only your own messages can be edited.'));
     const us = await getUserSettings(req.user.id);
     const resolved = await resolveModel(input.model_id || c.model_id, us.default_model_id);
     await db().run('DELETE FROM messages WHERE conversation_id = ? AND seq > ?', [c.id, target.seq]);
@@ -263,14 +264,14 @@ export function conversationsRouter() {
       "UPDATE messages SET feedback = ?, feedback_note = ? WHERE id = ? AND conversation_id = ? AND role = 'assistant'",
       [input.value, input.note || null, req.params.mid, c.id],
     );
-    if (!result.changes) throw notFound('Message not found.');
+    if (!result.changes) throw notFound(tr('Message not found.'));
     res.json({ ok: true });
   }));
 
   r.get('/:id/export', ah(async (req, res) => {
     const c = await ownConversation(req, req.params.id);
     const messages = await db().all('SELECT role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY seq', [c.id]);
-    const md = [`# ${c.title}`, '', ...messages.flatMap((m) => [`## ${m.role === 'user' ? 'You' : 'RonGPT'}`, '', m.content || '', ''])].join('\n');
+    const md = [`# ${c.title}`, '', ...messages.flatMap((m) => [`## ${m.role === 'user' ? tr('You') : 'RonGPT'}`, '', m.content || '', ''])].join('\n');
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(c.title.replace(/[^\w\- ]+/g, '').slice(0, 60) || 'chat')}.md"`);
     res.send(md);

@@ -9,11 +9,11 @@ import Markdown from '../components/Markdown.jsx';
 import ArtifactPreview, { CodeView } from '../components/ArtifactFrame.jsx';
 import { Icon } from '../components/icons.jsx';
 import { Button, ErrorState, IconButton, Menu, Skeleton, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
-import { useConversationActions } from '../components/Sidebar.jsx';
-
+import { useConversationActions, chatTitle } from '../components/Sidebar.jsx';
+import { t } from '../i18n/index.js';
 function greeting(name) {
   const h = new Date().getHours();
-  const part = h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const part = h < 5 ? t('Good evening') : h < 12 ? t('Good morning') : h < 18 ? t('Good afternoon') : t('Good evening');
   return `${part}, ${String(name || '').split(' ')[0]}`;
 }
 
@@ -23,13 +23,13 @@ export function AiNotice({ compact }) {
     <div className={cx('ai-notice', compact && 'is-compact')}>
       <div className="ai-notice-icon"><Icon name="cpu" size={18} /></div>
       <div>
-        <strong>No AI provider is configured yet</strong>
+        <strong>{t('No AI provider is configured yet')}</strong>
         <p>
           {can('admin.providers')
-            ? 'Connect a provider and add at least one model to start chatting. Everything else in RonGPT works without it.'
-            : 'An administrator needs to connect an AI provider before chats can be answered. Documents, tables, files and projects are available now.'}
+            ? t('Connect a provider and add at least one model to start chatting. Everything else in RonGPT works without it.')
+            : t('An administrator needs to connect an AI provider before chats can be answered. Documents, tables, files and projects are available now.')}
         </p>
-        {can('admin.providers') && <Link to="/settings/ai" className="btn btn-primary btn-sm"><span>Configure AI</span></Link>}
+        {can('admin.providers') && <Link to="/settings/ai" className="btn btn-primary btn-sm"><span>{t('Configure AI')}</span></Link>}
       </div>
     </div>
   );
@@ -58,7 +58,7 @@ function ArtifactPanel({ panel, onClose, conversationId, projectId }) {
         conversation_id: conversationId, message_id: panel.messageId, project_id: projectId || undefined,
       });
       setSavedId(r.id);
-      toast.success('Saved to artifacts.');
+      toast.success(t('Saved to artifacts.'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -68,15 +68,15 @@ function ArtifactPanel({ panel, onClose, conversationId, projectId }) {
 
   const ext = { html: 'html', svg: 'svg', react: 'jsx', markdown: 'md' }[panel.type] || panel.lang || 'txt';
   return (
-    <aside className="artifact-panel" aria-label="Artifact preview">
+    <aside className="artifact-panel" aria-label={t('Artifact preview')}>
       <div className="artifact-panel-head">
-        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'preview', label: 'Preview' }, { value: 'code', label: 'Code' }]} />
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'preview', label: t('Preview') }, { value: 'code', label: t('Code') }]} />
         <div className="row-gap">
-          <IconButton icon="download" label="Download" onClick={() => downloadBlob(panel.code, `artifact.${ext}`)} />
+          <IconButton icon="download" label={t('Download')} onClick={() => downloadBlob(panel.code, `artifact.${ext}`)} />
           {savedId
-            ? <Button size="sm" icon="external" onClick={() => navigate(`/artifacts/${savedId}`)}>Open</Button>
-            : <Button size="sm" variant="primary" onClick={save} loading={saving}>Save</Button>}
-          <IconButton icon="close" label="Close panel" onClick={onClose} />
+            ? <Button size="sm" icon="external" onClick={() => navigate(`/artifacts/${savedId}`)}>{t('Open')}</Button>
+            : <Button size="sm" variant="primary" onClick={save} loading={saving}>{t('Save')}</Button>}
+          <IconButton icon="close" label={t('Close panel')} onClick={onClose} />
         </div>
       </div>
       <div className="artifact-panel-body">
@@ -100,8 +100,8 @@ function UserMessage({ m, onEdit, streaming }) {
         <div className="msg-edit">
           <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={Math.min(12, draft.split('\n').length + 1)} autoFocus />
           <div className="row-gap end">
-            <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setDraft(m.content); }}>Cancel</Button>
-            <Button variant="primary" size="sm" disabled={!draft.trim()} onClick={() => { setEditing(false); onEdit(m, draft); }}>Save & submit</Button>
+            <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setDraft(m.content); }}>{t('Cancel')}</Button>
+            <Button variant="primary" size="sm" disabled={!draft.trim()} onClick={() => { setEditing(false); onEdit(m, draft); }}>{t('Save & submit')}</Button>
           </div>
         </div>
       ) : (
@@ -111,7 +111,7 @@ function UserMessage({ m, onEdit, streaming }) {
         <div className="msg-actions user">
           {settings.show_timestamps && <span className="msg-time">{dateTime(m.created_at)}</span>}
           <CopyIcon text={m.content} />
-          {!streaming && <IconButton icon="edit" label="Edit message" onClick={() => setEditing(true)} />}
+          {!streaming && <IconButton icon="edit" label={t('Edit message')} onClick={() => setEditing(true)} />}
         </div>
       )}
     </div>
@@ -121,7 +121,7 @@ function UserMessage({ m, onEdit, streaming }) {
 function CopyIcon({ text }) {
   const [done, setDone] = useState(false);
   return (
-    <IconButton icon={done ? 'check' : 'copy'} label="Copy" onClick={async () => {
+    <IconButton icon={done ? 'check' : 'copy'} label={t('Copy')} onClick={async () => {
       try {
         await navigator.clipboard.writeText(text || '');
         setDone(true);
@@ -141,12 +141,12 @@ function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOp
     <div className="msg msg-assistant">
       {m.content ? <Markdown content={m.content} onOpenCode={openCode} /> : m.status === 'streaming' && <div className="thinking"><span /><span /><span /></div>}
       {m.status === 'streaming' && m.content && <span className="caret" aria-hidden="true" />}
-      {m.status === 'stopped' && <div className="msg-note">Generation stopped.</div>}
+      {m.status === 'stopped' && <div className="msg-note">{t('Generation stopped.')}</div>}
       {m.status === 'error' && (
         <div className="msg-error" role="alert">
           <Icon name="alert" size={15} />
-          <div><strong>The AI provider returned an error.</strong><div>{m.error}</div></div>
-          {isLast && !streaming && <Button size="sm" icon="refresh" onClick={() => onRegenerate(m)}>Retry</Button>}
+          <div><strong>{t('The AI provider returned an error.')}</strong><div>{m.error}</div></div>
+          {isLast && !streaming && <Button size="sm" icon="refresh" onClick={() => onRegenerate(m)}>{t('Retry')}</Button>}
         </div>
       )}
       {blocks.length > 0 && (
@@ -154,7 +154,7 @@ function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOp
           {blocks.map((b, i) => (
             <button key={i} type="button" className="artifact-card" onClick={() => openCode(b)}>
               <span className="artifact-card-icon"><Icon name="code" size={16} /></span>
-              <span><strong>{b.type === 'react' ? 'React component' : b.type === 'svg' ? 'SVG graphic' : 'HTML page'}</strong><small>Click to preview</small></span>
+              <span><strong>{b.type === 'react' ? t('React component') : b.type === 'svg' ? t('SVG graphic') : t('HTML page')}</strong><small>{t('Click to preview')}</small></span>
             </button>
           ))}
         </div>
@@ -162,9 +162,9 @@ function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOp
       {m.status !== 'streaming' && (
         <div className="msg-actions">
           <CopyIcon text={m.content} />
-          {!streaming && <IconButton icon="refresh" label="Regenerate" onClick={() => onRegenerate(m)} />}
-          <IconButton icon="thumbUp" label="Good response" active={m.feedback === 1} onClick={() => onFeedback(m, m.feedback === 1 ? 0 : 1)} />
-          <IconButton icon="thumbDown" label="Bad response" active={m.feedback === -1} onClick={() => onFeedback(m, m.feedback === -1 ? 0 : -1)} />
+          {!streaming && <IconButton icon="refresh" label={t('Regenerate')} onClick={() => onRegenerate(m)} />}
+          <IconButton icon="thumbUp" label={t('Good response')} active={m.feedback === 1} onClick={() => onFeedback(m, m.feedback === 1 ? 0 : 1)} />
+          <IconButton icon="thumbDown" label={t('Bad response')} active={m.feedback === -1} onClick={() => onFeedback(m, m.feedback === -1 ? 0 : -1)} />
           {(modelName || settings.show_timestamps) && (
             <span className="msg-time">{[modelName, settings.show_timestamps && dateTime(m.created_at)].filter(Boolean).join(' · ')}</span>
           )}
@@ -296,7 +296,7 @@ function Conversation({ id }) {
     setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, feedback: value } : x)));
     try {
       await api.post(`/api/conversations/${id}/messages/${m.id}/feedback`, { value });
-      if (value) toast.success('Thanks for the feedback.');
+      if (value) toast.success(t('Thanks for the feedback.'));
     } catch (e) {
       toast.error(e);
     }
@@ -322,21 +322,21 @@ function Conversation({ id }) {
           <div className="chat-title">
             {conv?.project && <Link to={`/projects/${conv.project.id}`} className="crumb"><Icon name="folder" size={13} />{conv.project.name}</Link>}
             {conv?.project && <span className="crumb-sep">/</span>}
-            {conv ? <button type="button" className="chat-title-btn" onClick={() => actions.rename(conv).then(load)}>{conv.title}</button> : <Skeleton width={180} />}
+            {conv ? <button type="button" className="chat-title-btn" onClick={() => actions.rename(conv).then(load)}>{chatTitle(conv.title)}</button> : <Skeleton width={180} />}
           </div>
           {conv && (
-            <Menu align="end" trigger={<IconButton icon="dots" label="Conversation actions" />} items={[
-              { label: conv.pinned ? 'Unpin' : 'Pin', icon: 'pin', onClick: () => actions.pin(conv).then(load) },
-              { label: 'Rename', icon: 'edit', onClick: () => actions.rename(conv).then(load) },
+            <Menu align="end" trigger={<IconButton icon="dots" label={t('Conversation actions')} />} items={[
+              { label: conv.pinned ? t('Unpin') : t('Pin'), icon: 'pin', onClick: () => actions.pin(conv).then(load) },
+              { label: t('Rename'), icon: 'edit', onClick: () => actions.rename(conv).then(load) },
               {
-                label: 'Export as Markdown', icon: 'download', onClick: async () => {
+                label: t('Export as Markdown'), icon: 'download', onClick: async () => {
                   const r = await api.raw('GET', `/api/conversations/${id}/export`);
                   downloadBlob(await r.blob(), `${safeFilename(conv.title, 'chat')}.md`);
                 },
               },
-              { label: 'Archive', icon: 'archive', onClick: () => actions.archive(conv) },
+              { label: t('Archive'), icon: 'archive', onClick: () => actions.archive(conv) },
               '-',
-              { label: 'Delete', icon: 'trash', danger: true, onClick: () => actions.remove(conv) },
+              { label: t('Delete'), icon: 'trash', danger: true, onClick: () => actions.remove(conv) },
             ]} />
           )}
         </header>
@@ -355,8 +355,8 @@ function Conversation({ id }) {
         </div>
         <div className="chat-composer-wrap">
           <Composer ref={composerRef} onSend={send} onStop={() => ctrlRef.current?.abort()} streaming={streaming}
-            placeholder="Reply to RonGPT…" modelId={modelId} onModelChange={changeModel} projectId={conv?.project_id} autoFocus />
-          <div className="composer-note">RonGPT can make mistakes. Verify important information.</div>
+            placeholder={t('Reply to RonGPT…')} modelId={modelId} onModelChange={changeModel} projectId={conv?.project_id} autoFocus />
+          <div className="composer-note">{t('RonGPT can make mistakes. Verify important information.')}</div>
         </div>
       </div>
       {panel && <ArtifactPanel panel={panel} onClose={() => setPanel(null)} conversationId={id} projectId={conv?.project_id} />}
@@ -396,10 +396,10 @@ function NewChat() {
   };
 
   const suggestions = [
-    ['Write', 'Draft a clear project update for my team'],
-    ['Learn', 'Explain how public-key cryptography works'],
-    ['Code', 'Build a responsive HTML pricing page'],
-    ['Analyze', 'Help me structure a data analysis plan'],
+    [t('Write'), t('Draft a clear project update for my team')],
+    [t('Learn'), t('Explain how public-key cryptography works')],
+    [t('Code'), t('Build a responsive HTML pricing page')],
+    [t('Analyze'), t('Help me structure a data analysis plan')],
   ];
   const composerRef = useRef(null);
 
@@ -412,11 +412,11 @@ function NewChat() {
         <h1 className="welcome-title">{greeting(user?.name)}</h1>
         {!aiConfigured && <AiNotice />}
         <Composer ref={composerRef} onSend={start} disabled={!aiConfigured || busy} modelId={modelId} onModelChange={setModelId}
-          projectId={projectId} autoFocus initialAttachments={initialAttachments} placeholder={aiConfigured ? 'How can I help you today?' : 'Chat is unavailable until an AI provider is configured'} />
+          projectId={projectId} autoFocus initialAttachments={initialAttachments} placeholder={aiConfigured ? t('How can I help you today?') : t('Chat is unavailable until an AI provider is configured')} />
         {aiConfigured && (
           <div className="suggestions">
             {suggestions.map(([k, s]) => (
-              <button key={k} type="button" className="suggestion" onClick={() => composerRef.current?.setText(s)}>
+              <button key={k} type="button" className="suggestion" title={s} onClick={() => composerRef.current?.setText(s)}>
                 <span>{k}</span>
               </button>
             ))}
@@ -424,12 +424,12 @@ function NewChat() {
         )}
         {models.length > 0 && conversations.length > 0 && (
           <div className="welcome-recent">
-            <h2>Recent chats</h2>
+            <h2>{t('Recent chats')}</h2>
             <div className="recent-grid">
               {conversations.slice(0, 6).map((c) => (
                 <Link key={c.id} to={`/chat/${c.id}`} className="recent-card">
                   <Icon name="chat" size={14} />
-                  <span>{c.title}</span>
+                  <span>{chatTitle(c.title)}</span>
                 </Link>
               ))}
             </div>

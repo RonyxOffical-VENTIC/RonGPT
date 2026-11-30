@@ -12,6 +12,7 @@ import { getAppSettings, getUserSettings } from '../lib/settings.js';
 import {
   extOf, categoryOf, isBlocked, sanitizeName, uploadsDir, storedPath, extractText, INLINE_IMAGE_TYPES,
 } from '../files/storage.js';
+import { tr } from '../lib/i18n.js';
 
 function shape(f) {
   return {
@@ -72,13 +73,13 @@ export function filesRouter() {
       limits: { fileSize: settings.max_upload_mb * 1024 * 1024, files: 20 },
       fileFilter: (_req, file, cb) => {
         const ext = extOf(file.originalname);
-        if (isBlocked(ext)) return cb(new HttpError(400, `Files of type .${ext} are not allowed.`));
+        if (isBlocked(ext)) return cb(new HttpError(400, tr('Files of type .{ext} are not allowed.', { ext })));
         cb(null, true);
       },
     }).array('files', 20);
     await new Promise((resolve, reject) => upload(req, res, (err) => {
       if (!err) return resolve();
-      if (err.code === 'LIMIT_FILE_SIZE') return reject(badRequest(`Files must be smaller than ${settings.max_upload_mb} MB.`));
+      if (err.code === 'LIMIT_FILE_SIZE') return reject(badRequest(tr('Files must be smaller than {max_upload_mb} MB.', { max_upload_mb: settings.max_upload_mb })));
       reject(err instanceof HttpError ? err : badRequest(err.message));
     }));
     const projectId = req.body?.project_id || null;
@@ -86,10 +87,10 @@ export function filesRouter() {
       const p = await db().get('SELECT id FROM projects WHERE id = ? AND user_id = ?', [projectId, req.user.id]);
       if (!p) {
         for (const f of req.files || []) fs.rmSync(f.path, { force: true });
-        throw badRequest('Project not found.');
+        throw badRequest(tr('Project not found.'));
       }
     }
-    if (!req.files?.length) throw badRequest('No files were uploaded.');
+    if (!req.files?.length) throw badRequest(tr('No files were uploaded.'));
     const us = await getUserSettings(req.user.id);
     const created = [];
     for (const f of req.files) {
@@ -117,7 +118,7 @@ export function filesRouter() {
 
   async function own(req) {
     const f = await db().get('SELECT * FROM files WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    if (!f) throw notFound('File not found.');
+    if (!f) throw notFound(tr('File not found.'));
     return f;
   }
 
@@ -130,7 +131,7 @@ export function filesRouter() {
   r.get('/:id/content', ah(async (req, res) => {
     const f = await own(req);
     const p = storedPath(f.stored_name);
-    if (!fs.existsSync(p)) throw notFound('The stored file is missing.');
+    if (!fs.existsSync(p)) throw notFound(tr('The stored file is missing.'));
     const inline = req.query.inline === '1' && (INLINE_IMAGE_TYPES[f.ext] || f.ext === 'pdf');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // PDFs need the browser's built-in viewer, which a CSP sandbox disables.
@@ -148,7 +149,7 @@ export function filesRouter() {
     const input = validate(req.body, { name: v.string({ max: 200, label: 'Name' }), project_id: v.nullableId() });
     if (input.project_id) {
       const p = await db().get('SELECT id FROM projects WHERE id = ? AND user_id = ?', [input.project_id, req.user.id]);
-      if (!p) throw badRequest('Project not found.');
+      if (!p) throw badRequest(tr('Project not found.'));
     }
     let name = f.name;
     if (input.name) {

@@ -1,5 +1,7 @@
 // HTTP client: JSON helpers, CSRF header, typed errors and NDJSON streaming.
 
+import { getLanguage, t } from '../i18n/index.js';
+
 export class ApiError extends Error {
   constructor(status, message, code, details) {
     super(message);
@@ -39,6 +41,7 @@ async function request(method, url, body, { signal, raw = false, headers = {} } 
       ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
       ...(method !== 'GET' ? { 'X-CSRF-Token': csrfToken() } : {}),
       ...(setupKey ? { 'X-Setup-Key': setupKey } : {}),
+      'X-RonGPT-Lang': getLanguage(),
       ...headers,
     },
     body: body == null ? undefined : isForm ? body : JSON.stringify(body),
@@ -48,10 +51,10 @@ async function request(method, url, body, { signal, raw = false, headers = {} } 
     try {
       payload = await res.json();
     } catch {
-      payload = { error: `Request failed (${res.status})` };
+      payload = { error: t('Request failed ({status})', { status: res.status }) };
     }
     if (res.status === 401 && onUnauthorized && !url.startsWith('/api/auth/') && !url.startsWith('/api/install')) onUnauthorized();
-    throw new ApiError(res.status, payload.error || `Request failed (${res.status})`, payload.code, payload.details);
+    throw new ApiError(res.status, payload.error || t('Request failed ({status})', { status: res.status }), payload.code, payload.details);
   }
   if (raw) return res;
   const type = res.headers.get('content-type') || '';
@@ -101,6 +104,7 @@ export function uploadFiles(files, { projectId, onProgress } = {}) {
       xhr.open('POST', '/api/files');
       xhr.withCredentials = true;
       xhr.setRequestHeader('X-CSRF-Token', csrfToken());
+      xhr.setRequestHeader('X-RonGPT-Lang', getLanguage());
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
       xhr.onload = () => {
         let payload = {};
@@ -110,9 +114,9 @@ export function uploadFiles(files, { projectId, onProgress } = {}) {
           /* ignore */
         }
         if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
-        else reject(new ApiError(xhr.status, payload.error || 'Upload failed.', payload.code));
+        else reject(new ApiError(xhr.status, payload.error || t('Upload failed.'), payload.code));
       };
-      xhr.onerror = () => reject(new ApiError(0, 'Network error during upload.'));
+      xhr.onerror = () => reject(new ApiError(0, t('Network error during upload.')));
       xhr.send(form);
     });
   });

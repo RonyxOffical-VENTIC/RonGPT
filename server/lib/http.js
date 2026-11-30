@@ -1,3 +1,5 @@
+import { tr } from './i18n.js';
+
 export class HttpError extends Error {
   constructor(status, message, details) {
     super(message);
@@ -7,9 +9,9 @@ export class HttpError extends Error {
 }
 
 export const badRequest = (msg, details) => new HttpError(400, msg, details);
-export const notFound = (msg = 'Not found') => new HttpError(404, msg);
-export const forbidden = (msg = 'You do not have permission to do this.') => new HttpError(403, msg);
-export const unauthorized = (msg = 'Please sign in to continue.') => new HttpError(401, msg);
+export const notFound = (msg) => new HttpError(404, msg || tr('Not found'));
+export const forbidden = (msg) => new HttpError(403, msg || tr('You do not have permission to do this.'));
+export const unauthorized = (msg) => new HttpError(401, msg || tr('Please sign in to continue.'));
 export const conflict = (msg) => new HttpError(409, msg);
 
 // Express 5 forwards rejected promises to the error handler, but this keeps

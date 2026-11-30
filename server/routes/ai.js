@@ -7,6 +7,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { resolveModel, streamCompletion } from '../ai/registry.js';
 import { getUserSettings } from '../lib/settings.js';
 import { db } from '../db/index.js';
+import { tr } from '../lib/i18n.js';
 
 const DOC_TASKS = {
   rewrite: 'Rewrite the following text, preserving its meaning while improving clarity and flow.',
@@ -48,10 +49,10 @@ export function aiRouter() {
       model_id: v.nullableId(),
     });
     const perm = input.scope === 'document' ? 'documents.use' : 'tables.use';
-    if (!req.user.permissions.includes(perm) || !req.user.permissions.includes('chat.use')) throw badRequest('AI actions are not available for your role.');
+    if (!req.user.permissions.includes(perm) || !req.user.permissions.includes('chat.use')) throw badRequest(tr('AI actions are not available for your role.'));
     const template = (input.scope === 'document' ? DOC_TASKS : TABLE_TASKS)[input.task];
-    if (!template) throw badRequest('Unknown AI action.');
-    if (input.task === 'transform' && !input.instruction) throw badRequest('Describe the transformation.');
+    if (!template) throw badRequest(tr('Unknown AI action.'));
+    if (input.task === 'transform' && !input.instruction) throw badRequest(tr('Describe the transformation.'));
     const us = await getUserSettings(req.user.id);
     const resolved = await resolveModel(input.model_id, us.default_model_id);
     const prompt = template.replace('{language}', input.language || 'English').replace('{instruction}', input.instruction || '');

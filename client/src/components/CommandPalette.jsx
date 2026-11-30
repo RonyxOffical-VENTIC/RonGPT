@@ -6,26 +6,26 @@ import { useApp, recentSearches, pushRecentSearch } from '../lib/store.jsx';
 import { relativeTime } from '../lib/format.js';
 import { Icon } from './icons.jsx';
 import { cx, Spinner, useDebounced, useToast } from './ui.jsx';
-
+import { t, tk } from '../i18n/index.js';
 export const TYPE_META = {
-  chat: { icon: 'chat', label: 'Chat', path: (id) => `/chat/${id}` },
-  document: { icon: 'doc', label: 'Document', path: (id) => `/documents/${id}` },
-  project: { icon: 'folder', label: 'Project', path: (id) => `/projects/${id}` },
-  file: { icon: 'file', label: 'File', path: (id) => `/files?open=${id}` },
-  table: { icon: 'table', label: 'Table', path: (id) => `/tables/${id}` },
-  artifact: { icon: 'code', label: 'Artifact', path: (id) => `/artifacts/${id}` },
+  chat: { icon: 'chat', label: tk('Chat'), path: (id) => `/chat/${id}` },
+  document: { icon: 'doc', label: tk('Document'), path: (id) => `/documents/${id}` },
+  project: { icon: 'folder', label: tk('Project'), path: (id) => `/projects/${id}` },
+  file: { icon: 'file', label: tk('File'), path: (id) => `/files?open=${id}` },
+  table: { icon: 'table', label: tk('Table'), path: (id) => `/tables/${id}` },
+  artifact: { icon: 'code', label: tk('Artifact'), path: (id) => `/artifacts/${id}` },
 };
 
 export async function createAndOpen(kind, navigate, toast, extra = {}) {
   try {
     if (kind === 'document') {
-      const d = await api.post('/api/documents', { title: 'Untitled document', ...extra });
+      const d = await api.post('/api/documents', { title: t('Untitled document'), ...extra });
       navigate(`/documents/${d.id}`);
     } else if (kind === 'table') {
       const t = await api.post('/api/tables', { name: 'Untitled table', ...extra });
       navigate(`/tables/${t.id}`);
     } else if (kind === 'artifact') {
-      const a = await api.post('/api/artifacts', { title: 'Untitled artifact', type: 'html', content: '', ...extra });
+      const a = await api.post('/api/artifacts', { title: t('Untitled artifact'), type: 'html', content: '', ...extra });
       navigate(`/artifacts/${a.id}`);
     }
   } catch (e) {
@@ -71,20 +71,20 @@ export default function CommandPalette({ open, onClose }) {
   const commands = useMemo(() => {
     const theme = settings.theme || 'system';
     const list = [
-      can('chat.use') && { id: 'new-chat', icon: 'plus', label: 'New chat', hint: 'Ctrl Shift O', run: () => navigate('/') },
-      can('documents.use') && { id: 'new-doc', icon: 'doc', label: 'New document', run: () => createAndOpen('document', navigate, toast) },
-      can('tables.use') && { id: 'new-table', icon: 'table', label: 'New table', run: () => createAndOpen('table', navigate, toast) },
-      can('artifacts.use') && { id: 'new-artifact', icon: 'code', label: 'New artifact', run: () => createAndOpen('artifact', navigate, toast) },
-      can('projects.use') && { id: 'projects', icon: 'folder', label: 'Go to projects', run: () => navigate('/projects') },
-      can('files.use') && { id: 'files', icon: 'file', label: 'Go to files', run: () => navigate('/files') },
-      { id: 'search', icon: 'search', label: 'Advanced search', hint: 'Ctrl /', run: () => navigate(`/search${q ? `?q=${encodeURIComponent(q)}` : ''}`) },
-      { id: 'settings', icon: 'settings', label: 'Open settings', run: () => navigate('/settings') },
+      can('chat.use') && { id: 'new-chat', icon: 'plus', label: t('New chat'), hint: t('Ctrl Shift O'), run: () => navigate('/') },
+      can('documents.use') && { id: 'new-doc', icon: 'doc', label: t('New document'), run: () => createAndOpen('document', navigate, toast) },
+      can('tables.use') && { id: 'new-table', icon: 'table', label: t('New table'), run: () => createAndOpen('table', navigate, toast) },
+      can('artifacts.use') && { id: 'new-artifact', icon: 'code', label: t('New artifact'), run: () => createAndOpen('artifact', navigate, toast) },
+      can('projects.use') && { id: 'projects', icon: 'folder', label: t('Go to projects'), run: () => navigate('/projects') },
+      can('files.use') && { id: 'files', icon: 'file', label: t('Go to files'), run: () => navigate('/files') },
+      { id: 'search', icon: 'search', label: t('Advanced search'), hint: t('Ctrl /'), run: () => navigate(`/search${q ? `?q=${encodeURIComponent(q)}` : ''}`) },
+      { id: 'settings', icon: 'settings', label: t('Open settings'), run: () => navigate('/settings') },
       {
-        id: 'theme', icon: theme === 'dark' ? 'sun' : 'moon', label: `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`,
+        id: 'theme', icon: theme === 'dark' ? 'sun' : 'moon', label: theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme'),
         run: () => updateSettings({ theme: theme === 'dark' ? 'light' : 'dark' }),
       },
-      can('admin.access') && { id: 'admin', icon: 'shield', label: 'Admin dashboard', run: () => navigate('/admin') },
-      can('admin.providers') && { id: 'ai', icon: 'cpu', label: 'Manage AI providers and models', run: () => navigate('/settings/ai') },
+      can('admin.access') && { id: 'admin', icon: 'shield', label: t('Admin dashboard'), run: () => navigate('/admin') },
+      can('admin.providers') && { id: 'ai', icon: 'cpu', label: t('Manage AI providers and models'), run: () => navigate('/settings/ai') },
     ].filter(Boolean);
     const term = q.trim().toLowerCase();
     return term ? list.filter((c) => c.label.toLowerCase().includes(term)) : list;
@@ -93,13 +93,13 @@ export default function CommandPalette({ open, onClose }) {
   const recents = !q.trim() && settings.search_recent_enabled !== false ? recentSearches() : [];
   const items = [
     ...results.map((r) => ({
-      id: `${r.type}:${r.id}`, icon: TYPE_META[r.type].icon, label: r.title, sub: r.snippet, meta: `${TYPE_META[r.type].label} · ${relativeTime(r.updated_at)}`,
+      id: `${r.type}:${r.id}`, icon: TYPE_META[r.type].icon, label: r.title, sub: r.snippet, meta: `${t(TYPE_META[r.type].label)} · ${relativeTime(r.updated_at)}`,
       run: () => {
         if (settings.search_recent_enabled !== false) pushRecentSearch(q.trim());
         navigate(TYPE_META[r.type].path(r.id));
       },
     })),
-    ...recents.map((s) => ({ id: `recent:${s}`, icon: 'history', label: s, meta: 'Recent search', keep: true, run: () => setQ(s) })),
+    ...recents.map((s) => ({ id: `recent:${s}`, icon: 'history', label: s, meta: t('Recent search'), keep: true, run: () => setQ(s) })),
     ...commands,
   ];
 
@@ -129,24 +129,24 @@ export default function CommandPalette({ open, onClose }) {
 
   return createPortal(
     <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div className="palette" role="dialog" aria-modal="true" aria-label={t('Command palette')}>
         <div className="palette-input">
           <Icon name="search" size={17} />
           <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown}
-            placeholder="Search chats, documents, files… or type a command" aria-label="Search" />
+            placeholder={t('Search chats, documents, files… or type a command')} aria-label={t('Search')} />
           {loading && <Spinner size={14} />}
           <kbd>Esc</kbd>
         </div>
         <div className="palette-list" ref={listRef} role="listbox">
-          {items.length === 0 && <div className="palette-empty">{debounced && !loading ? `No results for "${debounced}".` : 'Type to search.'}</div>}
-          {results.length > 0 && <div className="palette-group">Results</div>}
+          {items.length === 0 && <div className="palette-empty">{debounced && !loading ? t('No results for "{debounced}".', { debounced }) : t('Type to search.')}</div>}
+          {results.length > 0 && <div className="palette-group">{t('Results')}</div>}
           {items.map((item, i) => {
             const firstCommand = i === results.length + recents.length && commands.length > 0;
             const firstRecent = i === results.length && recents.length > 0;
             return (
               <div key={item.id}>
-                {firstRecent && <div className="palette-group">Recent searches</div>}
-                {firstCommand && <div className="palette-group">Commands</div>}
+                {firstRecent && <div className="palette-group">{t('Recent searches')}</div>}
+                {firstCommand && <div className="palette-group">{t('Commands')}</div>}
                 <button type="button" role="option" aria-selected={i === index} className={cx('palette-item', i === index && 'is-selected')}
                   onMouseEnter={() => setIndex(i)} onClick={() => {
                     item.run();

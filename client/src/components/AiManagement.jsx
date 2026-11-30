@@ -9,7 +9,7 @@ import {
   Alert, Badge, Button, Checkbox, EmptyState, ErrorState, IconButton, Input, Menu, Modal, Select, SkeletonList, StatusDot, Switch, Textarea,
   useDialog, useToast,
 } from './ui.jsx';
-
+import { t } from '../i18n/index.js';
 function ProviderForm({ open, onClose, meta, initial, onSaved }) {
   const toast = useToast();
   const [form, setForm] = useState({});
@@ -37,7 +37,7 @@ function ProviderForm({ open, onClose, meta, initial, onSaved }) {
       if (form.headers.trim()) body.headers = form.headers;
       if (initial) await api.patch(`/api/admin/providers/${initial.id}`, body);
       else await api.post('/api/admin/providers', { ...body, type: form.type, headers: form.headers || undefined });
-      toast.success(initial ? 'Provider updated.' : 'Provider added. Test the connection next.');
+      toast.success(initial ? t('Provider updated.') : t('Provider added. Test the connection next.'));
       onSaved();
     } catch (e) {
       setError(e.message);
@@ -47,36 +47,36 @@ function ProviderForm({ open, onClose, meta, initial, onSaved }) {
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={initial ? `Edit ${initial.name}` : 'Add AI provider'} size="md"
-      description="Credentials are encrypted at rest and never sent to the browser."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit} loading={saving} disabled={!form.name?.trim() || !form.type}>Save provider</Button></>}>
+    <Modal open={open} onClose={onClose} title={initial ? t('Edit {name}', { name: initial.name }) : t('Add AI provider')} size="md"
+      description={t('Credentials are encrypted at rest and never sent to the browser.')}
+      footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" onClick={submit} loading={saving} disabled={!form.name?.trim() || !form.type}>{t('Save provider')}</Button></>}>
       <div className="stack">
-        <Input label="Display name" value={form.name || ''} maxLength={100} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Primary provider" />
-        <Select label="API protocol" value={form.type || ''} disabled={Boolean(initial)} onChange={(e) => setForm({ ...form, type: e.target.value, config: {} })}
-          options={(meta?.types || []).map((t) => ({ value: t.type, label: t.label }))} hint={type?.description} />
+        <Input label={t('Display name')} value={form.name || ''} maxLength={100} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('e.g. Primary provider')} />
+        <Select label={t('API protocol')} value={form.type || ''} disabled={Boolean(initial)} onChange={(e) => setForm({ ...form, type: e.target.value, config: {} })}
+          options={(meta?.types || []).map((pt) => ({ value: pt.type, label: t(pt.label) }))} hint={type?.description && t(type.description)} />
         {type?.fields.map((f) => (f.key === 'api_key' ? (
           <div key={f.key}>
-            <Input label={`${f.label}${f.required ? '' : ' (optional)'}`} type="password" autoComplete="new-password" value={form.api_key || ''}
+            <Input label={`${t(f.label)}${f.required ? '' : ` ${t('(optional)')}`}`} type="password" autoComplete="new-password" value={form.api_key || ''}
               onChange={(e) => setForm({ ...form, api_key: e.target.value })}
-              placeholder={initial?.has_api_key ? `Stored (${initial.api_key_mask}). Leave blank to keep.` : ''} />
-            {initial?.has_api_key && <Checkbox label="Remove the stored key" checked={form.clear_api_key} onChange={(v) => setForm({ ...form, clear_api_key: v })} />}
+              placeholder={initial?.has_api_key ? t('Stored ({api_key_mask}). Leave blank to keep.', { api_key_mask: initial.api_key_mask }) : ''} />
+            {initial?.has_api_key && <Checkbox label={t('Remove the stored key')} checked={form.clear_api_key} onChange={(v) => setForm({ ...form, clear_api_key: v })} />}
           </div>
         ) : (
-          <Input key={f.key} label={f.label} value={form[f.key] || ''} placeholder={f.placeholder} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+          <Input key={f.key} label={t(f.label)} value={form[f.key] || ''} placeholder={f.placeholder} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
         )))}
         <details className="advanced">
-          <summary>Advanced</summary>
+          <summary>{t('Advanced')}</summary>
           <div className="stack">
             {type?.configFields?.map((f) => (
-              <Input key={f.key} label={f.label} type={f.type === 'number' ? 'number' : 'text'} placeholder={String(f.default ?? '')}
+              <Input key={f.key} label={t(f.label)} type={f.type === 'number' ? 'number' : 'text'} placeholder={String(f.default ?? '')}
                 value={form.config?.[f.key] ?? ''} onChange={(e) => setForm({ ...form, config: { ...form.config, [f.key]: e.target.value } })} />
             ))}
-            <Textarea label="Custom headers (JSON)" rows={3} value={form.headers || ''} onChange={(e) => setForm({ ...form, headers: e.target.value })}
-              placeholder='{"X-Organization": "..."}'
-              hint={initial?.header_keys?.length ? `Stored headers: ${initial.header_keys.join(', ')}. Entering JSON replaces them; enter {} to clear.` : 'Sent with every request. Stored encrypted.'} />
+            <Textarea label={t('Custom headers (JSON)')} rows={3} value={form.headers || ''} onChange={(e) => setForm({ ...form, headers: e.target.value })}
+              placeholder={t('{"X-Organization": "..."}')}
+              hint={initial?.header_keys?.length ? t('Stored headers: {v0}. Entering JSON replaces them; enter {} to clear.', { v0: initial.header_keys.join(', ') }) : t('Sent with every request. Stored encrypted.')} />
           </div>
         </details>
-        <Switch label="Enabled" description="Disabled providers and their models are hidden from users." checked={form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} />
+        <Switch label={t('Enabled')} description={t('Disabled providers and their models are hidden from users.')} checked={form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} />
         {error && <Alert tone="error">{error}</Alert>}
       </div>
     </Modal>
@@ -113,7 +113,7 @@ function ModelForm({ open, onClose, providers, capabilities, initial, preset, on
     try {
       if (initial) await api.patch(`/api/admin/providers/models/${initial.id}`, body);
       else await api.post('/api/admin/providers/models', body);
-      toast.success(initial ? 'Model updated.' : 'Model added.');
+      toast.success(initial ? t('Model updated.') : t('Model added.'));
       onSaved();
     } catch (e) {
       setError(e.message);
@@ -125,28 +125,28 @@ function ModelForm({ open, onClose, providers, capabilities, initial, preset, on
   const toggleCap = (key, on) => setForm({ ...form, capabilities: on ? [...form.capabilities, key] : form.capabilities.filter((c) => c !== key) });
 
   return (
-    <Modal open={open} onClose={onClose} title={initial ? `Edit ${initial.name}` : 'Add model'} size="md"
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit} loading={saving} disabled={!form.name?.trim() || !form.model_identifier?.trim() || !form.provider_id}>Save model</Button></>}>
+    <Modal open={open} onClose={onClose} title={initial ? t('Edit {name}', { name: initial.name }) : t('Add model')} size="md"
+      footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" onClick={submit} loading={saving} disabled={!form.name?.trim() || !form.model_identifier?.trim() || !form.provider_id}>{t('Save model')}</Button></>}>
       <div className="stack">
-        <Select label="Provider" value={form.provider_id || ''} onChange={(e) => setForm({ ...form, provider_id: e.target.value })}
+        <Select label={t('Provider')} value={form.provider_id || ''} onChange={(e) => setForm({ ...form, provider_id: e.target.value })}
           options={providers.map((p) => ({ value: p.id, label: p.name }))} />
         <div className="form-grid">
-          <Input label="Display name" value={form.name || ''} maxLength={120} onChange={(e) => setForm({ ...form, name: e.target.value })} hint="Shown to users in the model picker." />
-          <Input label="Model identifier" value={form.model_identifier || ''} maxLength={200} onChange={(e) => setForm({ ...form, model_identifier: e.target.value })}
-            hint="Exact ID the provider's API expects." spellCheck={false} />
-          <Input label="Context window (tokens)" type="number" min={1} value={form.context_window} onChange={(e) => setForm({ ...form, context_window: e.target.value })} />
-          <Input label="Max output tokens" type="number" min={1} value={form.max_output_tokens} onChange={(e) => setForm({ ...form, max_output_tokens: e.target.value })} />
-          <Input label="Temperature" type="number" min={0} max={2} step={0.1} value={form.temperature} placeholder="Provider default"
+          <Input label={t('Display name')} value={form.name || ''} maxLength={120} onChange={(e) => setForm({ ...form, name: e.target.value })} hint={t('Shown to users in the model picker.')} />
+          <Input label={t('Model identifier')} value={form.model_identifier || ''} maxLength={200} onChange={(e) => setForm({ ...form, model_identifier: e.target.value })}
+            hint={t('Exact ID the provider\'s API expects.')} spellCheck={false} />
+          <Input label={t('Context window (tokens)')} type="number" min={1} value={form.context_window} onChange={(e) => setForm({ ...form, context_window: e.target.value })} />
+          <Input label={t('Max output tokens')} type="number" min={1} value={form.max_output_tokens} onChange={(e) => setForm({ ...form, max_output_tokens: e.target.value })} />
+          <Input label={t('Temperature')} type="number" min={0} max={2} step={0.1} value={form.temperature} placeholder={t('Provider default')}
             onChange={(e) => setForm({ ...form, temperature: e.target.value })} />
-          <Input label="Endpoint override" value={form.endpoint || ''} placeholder="Uses provider endpoint" onChange={(e) => setForm({ ...form, endpoint: e.target.value })}
-            hint="Full URL for this model's chat requests, if different." />
+          <Input label={t('Endpoint override')} value={form.endpoint || ''} placeholder={t('Uses provider endpoint')} onChange={(e) => setForm({ ...form, endpoint: e.target.value })}
+            hint={t('Full URL for this model\'s chat requests, if different.')} />
         </div>
         <fieldset className="cap-grid">
-          <legend>Capabilities</legend>
-          {capabilities.map((c) => <Checkbox key={c.key} label={c.label} checked={form.capabilities?.includes(c.key)} onChange={(v) => toggleCap(c.key, v)} />)}
+          <legend>{t('Capabilities')}</legend>
+          {capabilities.map((c) => <Checkbox key={c.key} label={t(c.label)} checked={form.capabilities?.includes(c.key)} onChange={(v) => toggleCap(c.key, v)} />)}
         </fieldset>
-        <p className="muted small">Capabilities are configuration metadata. RonGPT uses "Vision" to decide whether to send images; it does not verify what the model supports.</p>
-        <Switch label="Available to users" checked={form.available} onChange={(v) => setForm({ ...form, available: v })} />
+        <p className="muted small">{t('Capabilities are configuration metadata. RonGPT uses "Vision" to decide whether to send images; it does not verify what the model supports.')}</p>
+        <Switch label={t('Available to users')} checked={form.available} onChange={(v) => setForm({ ...form, available: v })} />
         {error && <Alert tone="error">{error}</Alert>}
       </div>
     </Modal>
@@ -186,7 +186,7 @@ export default function AiManagement() {
       if (r.ok) {
         toast.success(r.message);
         setDiscovered((d) => ({ ...d, [p.id]: r.discovered }));
-      } else toast.error(`Connection failed: ${r.message}`);
+      } else toast.error(t('Connection failed: {v0}', { v0: r.message }));
       load();
     } catch (e) {
       toast.error(e);
@@ -200,7 +200,7 @@ export default function AiManagement() {
     try {
       const r = await api.post(`/api/admin/providers/models/${m.id}/test`);
       if (r.ok) toast.success(r.message);
-      else toast.error(`Model test failed: ${r.message}`);
+      else toast.error(t('Model test failed: {v0}', { v0: r.message }));
       load();
     } catch (e) {
       toast.error(e);
@@ -236,12 +236,12 @@ export default function AiManagement() {
     <div className="ai-admin">
       <section className="settings-section">
         <div className="section-head">
-          <div><h2>Providers</h2><p>Connect any compatible API endpoint. No providers or models are preconfigured.</p></div>
-          <Button variant="primary" icon="plus" onClick={() => setProviderForm({})}>Add provider</Button>
+          <div><h2>{t('Providers')}</h2><p>{t('Connect any compatible API endpoint. No providers or models are preconfigured.')}</p></div>
+          <Button variant="primary" icon="plus" onClick={() => setProviderForm({})}>{t('Add provider')}</Button>
         </div>
         {providers.length === 0 && (
-          <EmptyState icon="cpu" title="No providers configured" action={<Button variant="primary" icon="plus" onClick={() => setProviderForm({})}>Add provider</Button>}>
-            Add an OpenAI-compatible or Anthropic-compatible endpoint with its API key. Chat and AI actions become available once a model is added.
+          <EmptyState icon="cpu" title={t('No providers configured')} action={<Button variant="primary" icon="plus" onClick={() => setProviderForm({})}>{t('Add provider')}</Button>}>
+            {t('Add an OpenAI-compatible or Anthropic-compatible endpoint with its API key. Chat and AI actions become available once a model is added.')}
           </EmptyState>
         )}
         <div className="provider-list">
@@ -251,22 +251,22 @@ export default function AiManagement() {
                 <div className="provider-title">
                   <StatusDot status={p.enabled ? p.status : 'untested'} />
                   <strong>{p.name}</strong>
-                  {p.is_default && <Badge tone="accent">Default</Badge>}
-                  {!p.enabled && <Badge>Disabled</Badge>}
+                  {p.is_default && <Badge tone="accent">{t('Default')}</Badge>}
+                  {!p.enabled && <Badge>{t('Disabled')}</Badge>}
                 </div>
                 <div className="provider-meta">
-                  {meta.types.find((t) => t.type === p.type)?.label || p.type}
+                  {t(meta.types.find((x) => x.type === p.type)?.label || p.type)}
                   {p.base_url && <> · <code>{p.base_url}</code></>}
-                  {' · '}{p.has_api_key ? `Key ${p.api_key_mask}` : 'No API key'}
+                  {' · '}{p.has_api_key ? t('Key {api_key_mask}', { api_key_mask: p.api_key_mask }) : t('No API key')}
                   {' · '}{p.model_count} model{p.model_count === 1 ? '' : 's'}
                 </div>
                 <div className="provider-status">
-                  {p.status === 'untested' ? 'Connection not tested yet.' : `${p.status === 'connected' ? 'Connected' : 'Error'} · ${p.status_message || ''}`}
+                  {p.status === 'untested' ? t('Connection not tested yet.') : `${p.status === 'connected' ? t('Connected') : t('Error')} · ${p.status_message || ''}`}
                   {p.last_tested_at && <span className="muted"> · {dateTime(p.last_tested_at)}</span>}
                 </div>
                 {discovered[p.id]?.length > 0 && (
                   <details className="discovered">
-                    <summary>{discovered[p.id].length} model identifiers reported by this endpoint</summary>
+                    <summary>{t('{count} model identifiers reported by this endpoint', { count: discovered[p.id].length })}</summary>
                     <div className="discovered-list">
                       {discovered[p.id].slice(0, 200).map((id) => (
                         <button key={id} type="button" className="chip-btn" onClick={() => setModelForm({ preset: { provider_id: p.id, model_identifier: id, name: id } })}>
@@ -278,17 +278,17 @@ export default function AiManagement() {
                 )}
               </div>
               <div className="provider-actions">
-                <Switch label={<span className="sr-only">Enabled</span>} checked={p.enabled}
+                <Switch label={<span className="sr-only">{t('Enabled')}</span>} checked={p.enabled}
                   onChange={(v) => act(() => api.patch(`/api/admin/providers/${p.id}`, { enabled: v }))()} />
-                <Button size="sm" onClick={() => testProvider(p)} loading={testing[p.id]}>Test</Button>
-                <Menu align="end" trigger={<IconButton icon="dots" label={`Options for ${p.name}`} />} items={[
-                  { label: 'Edit', icon: 'edit', onClick: () => setProviderForm({ initial: p }) },
-                  { label: 'Add model', icon: 'plus', onClick: () => setModelForm({ preset: { provider_id: p.id } }) },
-                  !p.is_default && { label: 'Set as default', icon: 'check', onClick: act(() => api.post(`/api/admin/providers/${p.id}/default`), 'Default provider updated.') },
+                <Button size="sm" onClick={() => testProvider(p)} loading={testing[p.id]}>{t('Test')}</Button>
+                <Menu align="end" trigger={<IconButton icon="dots" label={t('Options for {name}', { name: p.name })} />} items={[
+                  { label: t('Edit'), icon: 'edit', onClick: () => setProviderForm({ initial: p }) },
+                  { label: t('Add model'), icon: 'plus', onClick: () => setModelForm({ preset: { provider_id: p.id } }) },
+                  !p.is_default && { label: t('Set as default'), icon: 'check', onClick: act(() => api.post(`/api/admin/providers/${p.id}/default`), 'Default provider updated.') },
                   '-',
                   {
-                    label: 'Delete', icon: 'trash', danger: true, onClick: async () => {
-                      if (!await dialog.confirm({ title: 'Delete provider?', message: `"${p.name}", its stored credentials and its ${p.model_count} model(s) will be removed.`, confirmLabel: 'Delete', danger: true })) return;
+                    label: t('Delete'), icon: 'trash', danger: true, onClick: async () => {
+                      if (!await dialog.confirm({ title: t('Delete provider?'), message: t('"{name}", its stored credentials and its {model_count} model(s) will be removed.', { name: p.name, model_count: p.model_count }), confirmLabel: t('Delete'), danger: true })) return;
                       act(() => api.del(`/api/admin/providers/${p.id}`), 'Provider deleted.')();
                     },
                   },
@@ -301,43 +301,43 @@ export default function AiManagement() {
 
       <section className="settings-section">
         <div className="section-head">
-          <div><h2>Models</h2><p>Models appear in the model picker in this order. The default model is used for new chats.</p></div>
-          <Button icon="plus" onClick={() => setModelForm({})} disabled={!providers.length}>Add model</Button>
+          <div><h2>{t('Models')}</h2><p>{t('Models appear in the model picker in this order. The default model is used for new chats.')}</p></div>
+          <Button icon="plus" onClick={() => setModelForm({})} disabled={!providers.length}>{t('Add model')}</Button>
         </div>
         {providers.length > 0 && models.length === 0 && (
-          <EmptyState icon="cpu" title="No models yet" action={<Button variant="primary" icon="plus" onClick={() => setModelForm({})}>Add model</Button>}>
-            Add the models you want to offer, using the identifiers your provider expects. Testing a provider lists the identifiers it reports.
+          <EmptyState icon="cpu" title={t('No models yet')} action={<Button variant="primary" icon="plus" onClick={() => setModelForm({})}>{t('Add model')}</Button>}>
+            {t('Add the models you want to offer, using the identifiers your provider expects. Testing a provider lists the identifiers it reports.')}
           </EmptyState>
         )}
         {models.length > 0 && (
           <div className="model-table-wrap">
             <table className="model-table">
-              <thead><tr><th aria-label="Order" /><th>Model</th><th className="hide-md">Provider</th><th className="hide-md">Context</th><th className="hide-sm">Capabilities</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+              <thead><tr><th aria-label={t('Order')} /><th>{t('Model')}</th><th className="hide-md">{t('Provider')}</th><th className="hide-md">{t('Context')}</th><th className="hide-sm">{t('Capabilities')}</th><th>{t('Status')}</th><th aria-label={t('Actions')} /></tr></thead>
               <tbody>
                 {models.map((m, i) => (
                   <tr key={m.id} className={!m.available || !m.provider_enabled ? 'is-muted' : ''}>
                     <td className="order-cell">
-                      <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><Icon name="chevronDown" size={12} style={{ transform: 'rotate(180deg)' }} /></button>
-                      <button type="button" aria-label="Move down" disabled={i === models.length - 1} onClick={() => move(i, 1)}><Icon name="chevronDown" size={12} /></button>
+                      <button type="button" aria-label={t('Move up')} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="chevronDown" size={12} style={{ transform: 'rotate(180deg)' }} /></button>
+                      <button type="button" aria-label={t('Move down')} disabled={i === models.length - 1} onClick={() => move(i, 1)}><Icon name="chevronDown" size={12} /></button>
                     </td>
                     <td>
-                      <div className="model-name">{m.name}{m.is_default && <Badge tone="accent">Default</Badge>}{!m.available && <Badge>Hidden</Badge>}</div>
+                      <div className="model-name">{m.name}{m.is_default && <Badge tone="accent">{t('Default')}</Badge>}{!m.available && <Badge>{t('Hidden')}</Badge>}</div>
                       <code className="model-id">{m.model_identifier}</code>
                     </td>
-                    <td className="hide-md">{m.provider_name}{!m.provider_enabled && <span className="muted"> (disabled)</span>}</td>
+                    <td className="hide-md">{m.provider_name}{!m.provider_enabled && <span className="muted"> {t('(disabled)')}</span>}</td>
                     <td className="hide-md muted">{m.context_window ? m.context_window.toLocaleString() : '—'}</td>
-                    <td className="hide-sm"><div className="cap-badges">{m.capabilities.map((c) => <Badge key={c}>{meta.capabilities.find((x) => x.key === c)?.label || c}</Badge>)}</div></td>
-                    <td><span className="model-status" title={m.status_message || ''}><StatusDot status={m.status} />{m.status === 'ok' ? 'Working' : m.status === 'error' ? 'Error' : 'Untested'}</span></td>
+                    <td className="hide-sm"><div className="cap-badges">{m.capabilities.map((c) => <Badge key={c}>{t(meta.capabilities.find((x) => x.key === c)?.label || c)}</Badge>)}</div></td>
+                    <td><span className="model-status" title={m.status_message || ''}><StatusDot status={m.status} />{m.status === 'ok' ? t('Working') : m.status === 'error' ? t('Error') : t('Untested')}</span></td>
                     <td className="actions-cell">
-                      <Button size="sm" variant="ghost" onClick={() => testModel(m)} loading={testing[m.id]}>Test</Button>
-                      <Menu align="end" trigger={<IconButton icon="dots" label={`Options for ${m.name}`} />} items={[
-                        { label: 'Edit', icon: 'edit', onClick: () => setModelForm({ initial: m }) },
-                        !m.is_default && { label: 'Set as default', icon: 'check', onClick: act(() => api.post(`/api/admin/providers/models/${m.id}/default`), 'Default model updated.') },
-                        { label: m.available ? 'Hide from users' : 'Make available', icon: 'eye', onClick: act(() => api.patch(`/api/admin/providers/models/${m.id}`, { available: !m.available })) },
+                      <Button size="sm" variant="ghost" onClick={() => testModel(m)} loading={testing[m.id]}>{t('Test')}</Button>
+                      <Menu align="end" trigger={<IconButton icon="dots" label={t('Options for {name}', { name: m.name })} />} items={[
+                        { label: t('Edit'), icon: 'edit', onClick: () => setModelForm({ initial: m }) },
+                        !m.is_default && { label: t('Set as default'), icon: 'check', onClick: act(() => api.post(`/api/admin/providers/models/${m.id}/default`), 'Default model updated.') },
+                        { label: m.available ? t('Hide from users') : t('Make available'), icon: 'eye', onClick: act(() => api.patch(`/api/admin/providers/models/${m.id}`, { available: !m.available })) },
                         '-',
                         {
-                          label: 'Delete', icon: 'trash', danger: true, onClick: async () => {
-                            if (!await dialog.confirm({ title: 'Delete model?', message: `"${m.name}" will be removed. Existing chats keep their messages.`, confirmLabel: 'Delete', danger: true })) return;
+                          label: t('Delete'), icon: 'trash', danger: true, onClick: async () => {
+                            if (!await dialog.confirm({ title: t('Delete model?'), message: t('"{name}" will be removed. Existing chats keep their messages.', { name: m.name }), confirmLabel: t('Delete'), danger: true })) return;
                             act(() => api.del(`/api/admin/providers/models/${m.id}`), 'Model deleted.')();
                           },
                         },
@@ -350,7 +350,7 @@ export default function AiManagement() {
           </div>
         )}
         {models.some((m) => m.status === 'error' && m.status_message) && (
-          <Alert tone="warn" title="Some models failed their last test">Hover a status to see the provider's error message, or edit the model to correct its identifier or endpoint.</Alert>
+          <Alert tone="warn" title={t('Some models failed their last test')}>{t('Hover a status to see the provider\'s error message, or edit the model to correct its identifier or endpoint.')}</Alert>
         )}
       </section>
 

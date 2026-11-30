@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/store.jsx';
 import { Alert, Button, Checkbox, Input, Spinner } from '../components/ui.jsx';
-
+import { t } from '../i18n/index.js';
 function AuthLayout({ title, subtitle, children, footer }) {
   const { appInfo } = useApp();
   return (
@@ -16,7 +16,7 @@ function AuthLayout({ title, subtitle, children, footer }) {
           {children}
         </div>
         {footer && <div className="auth-footer">{footer}</div>}
-        <div className="auth-credit">Developed by Ronyx · Powered by Magic Services</div>
+        <div className="auth-credit">{t('Developed by Ronyx · Powered by Magic Services')}</div>
       </div>
     </div>
   );
@@ -50,18 +50,18 @@ export function Login() {
   };
 
   return (
-    <AuthLayout title="Welcome back" subtitle="Sign in to continue to your workspace."
-      footer={appInfo?.registrationEnabled && <span>New here? <Link to="/register">Create an account</Link></span>}>
+    <AuthLayout title={t('Welcome back')} subtitle={t('Sign in to continue to your workspace.')}
+      footer={appInfo?.registrationEnabled && <span>{t('New here?')} <Link to="/register">{t('Create an account')}</Link></span>}>
       <form onSubmit={submit} className="auth-form">
-        <Input label="Email" type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoFocus />
-        <Input label="Password" type="password" autoComplete="current-password" value={form.password}
+        <Input label={t('Email')} type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoFocus />
+        <Input label={t('Password')} type="password" autoComplete="current-password" value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         <div className="auth-row">
-          <Checkbox label="Remember me" checked={form.remember} onChange={(v) => setForm({ ...form, remember: v })} />
-          <Link to="/forgot-password" className="subtle-link">Forgot password?</Link>
+          <Checkbox label={t('Remember me')} checked={form.remember} onChange={(v) => setForm({ ...form, remember: v })} />
+          <Link to="/forgot-password" className="subtle-link">{t('Forgot password?')}</Link>
         </div>
         {error && <Alert tone="error">{error}</Alert>}
-        <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">Sign in</Button>
+        <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">{t('Sign in')}</Button>
       </form>
     </AuthLayout>
   );
@@ -77,15 +77,15 @@ export function Register() {
 
   if (!appInfo?.registrationEnabled) {
     return (
-      <AuthLayout title="Registration is closed" subtitle="Accounts on this workspace are created by an administrator."
-        footer={<Link to="/login">Back to sign in</Link>} />
+      <AuthLayout title={t('Registration is closed')} subtitle={t('Accounts on this workspace are created by an administrator.')}
+        footer={<Link to="/login">{t('Back to sign in')}</Link>} />
     );
   }
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
-    if (form.password !== form.confirm) return setError('Passwords do not match.');
+    if (form.password !== form.confirm) return setError(t('Passwords do not match.'));
     setLoading(true);
     try {
       await api.post('/api/auth/register', { name: form.name, email: form.email, password: form.password });
@@ -99,17 +99,17 @@ export function Register() {
   };
 
   return (
-    <AuthLayout title="Create your account" footer={<span>Already have an account? <Link to="/login">Sign in</Link></span>}>
+    <AuthLayout title={t('Create your account')} footer={<span>{t('Already have an account?')} <Link to="/login">{t('Sign in')}</Link></span>}>
       <form onSubmit={submit} className="auth-form">
-        <Input label="Name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
-        <Input label="Email" type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-        <Input label="Password" type="password" autoComplete="new-password" value={form.password}
-          hint={`At least ${min} characters with upper- and lowercase letters and a number.`}
+        <Input label={t('Name')} autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
+        <Input label={t('Email')} type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+        <Input label={t('Password')} type="password" autoComplete="new-password" value={form.password}
+          hint={t('At least {min} characters with upper- and lowercase letters and a number.', { min })}
           onChange={(e) => setForm({ ...form, password: e.target.value })} required />
-        <Input label="Confirm password" type="password" autoComplete="new-password" value={form.confirm}
+        <Input label={t('Confirm password')} type="password" autoComplete="new-password" value={form.confirm}
           onChange={(e) => setForm({ ...form, confirm: e.target.value })} required />
         {error && <Alert tone="error">{error}</Alert>}
-        <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">Create account</Button>
+        <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">{t('Create account')}</Button>
       </form>
     </AuthLayout>
   );
@@ -133,14 +133,14 @@ export function ForgotPassword() {
     }
   };
   return (
-    <AuthLayout title="Reset your password" subtitle="Enter the email address of your account." footer={<Link to="/login">Back to sign in</Link>}>
+    <AuthLayout title={t('Reset your password')} subtitle={t('Enter the email address of your account.')} footer={<Link to="/login">{t('Back to sign in')}</Link>}>
       {result ? (
-        <Alert tone="info" title="Request recorded">{result.message}</Alert>
+        <Alert tone="info" title={t('Request recorded')}>{result.message}</Alert>
       ) : (
         <form onSubmit={submit} className="auth-form">
-          <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <Input label={t('Email')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           {error && <Alert tone="error">{error}</Alert>}
-          <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">Request reset</Button>
+          <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">{t('Request reset')}</Button>
         </form>
       )}
     </AuthLayout>
@@ -162,7 +162,7 @@ export function ResetPassword() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (form.password !== form.confirm) return setError('Passwords do not match.');
+    if (form.password !== form.confirm) return setError(t('Passwords do not match.'));
     setLoading(true);
     setError('');
     try {
@@ -176,22 +176,22 @@ export function ResetPassword() {
   };
 
   return (
-    <AuthLayout title="Choose a new password" subtitle={info?.email} footer={<Link to="/login">Back to sign in</Link>}>
+    <AuthLayout title={t('Choose a new password')} subtitle={info?.email} footer={<Link to="/login">{t('Back to sign in')}</Link>}>
       {!info && !error && <div className="center-pad"><Spinner /></div>}
       {done ? (
         <>
-          <Alert tone="info" title="Password updated">All existing sessions were signed out.</Alert>
-          <Button variant="primary" size="lg" className="w-full" onClick={() => navigate('/login')}>Sign in</Button>
+          <Alert tone="info" title={t('Password updated')}>{t('All existing sessions were signed out.')}</Alert>
+          <Button variant="primary" size="lg" className="w-full" onClick={() => navigate('/login')}>{t('Sign in')}</Button>
         </>
       ) : info && (
         <form onSubmit={submit} className="auth-form">
-          <Input label="New password" type="password" autoComplete="new-password" value={form.password}
-            hint={`At least ${info.minLength} characters with upper- and lowercase letters and a number.`}
+          <Input label={t('New password')} type="password" autoComplete="new-password" value={form.password}
+            hint={t('At least {minLength} characters with upper- and lowercase letters and a number.', { minLength: info.minLength })}
             onChange={(e) => setForm({ ...form, password: e.target.value })} required autoFocus />
-          <Input label="Confirm password" type="password" autoComplete="new-password" value={form.confirm}
+          <Input label={t('Confirm password')} type="password" autoComplete="new-password" value={form.confirm}
             onChange={(e) => setForm({ ...form, confirm: e.target.value })} required />
           {error && <Alert tone="error">{error}</Alert>}
-          <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">Update password</Button>
+          <Button variant="primary" size="lg" type="submit" loading={loading} className="w-full">{t('Update password')}</Button>
         </form>
       )}
       {!info && error && <Alert tone="error">{error}</Alert>}

@@ -9,10 +9,10 @@ import {
 } from '../components/ui.jsx';
 import { MoveToProjectDialog } from '../components/ResourceList.jsx';
 import { TYPE_LABELS } from './Artifacts.jsx';
-
+import { t, tk } from '../i18n/index.js';
 const TEMPLATES = {
   html: {
-    label: 'HTML page',
+    label: tk('HTML page'),
     content: `<!doctype html>
 <html lang="en">
 <head>
@@ -31,7 +31,7 @@ const TEMPLATES = {
 </html>`,
   },
   react: {
-    label: 'React component',
+    label: tk('React component'),
     content: `export default function App() {
   const [count, setCount] = useState(0);
   return (
@@ -44,7 +44,7 @@ const TEMPLATES = {
 }`,
   },
   dashboard: {
-    label: 'Dashboard (React, SVG chart)',
+    label: tk('Dashboard (React, SVG chart)'),
     type: 'react',
     content: `const data = [
   { label: 'Mon', value: 12 }, { label: 'Tue', value: 19 }, { label: 'Wed', value: 7 },
@@ -85,14 +85,14 @@ export default function Dashboard() {
 }`,
   },
   svg: {
-    label: 'SVG graphic',
+    label: tk('SVG graphic'),
     content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
   <circle cx="100" cy="100" r="80" fill="none" stroke="#b5603c" stroke-width="6"/>
   <path d="M60 100h80M100 60v80" stroke="#1f1e1d" stroke-width="6" stroke-linecap="round"/>
 </svg>`,
   },
-  markdown: { label: 'Markdown', content: '# Title\n\nWrite **Markdown** here. Math works too: $E = mc^2$.\n' },
-  code: { label: 'Code snippet', content: '// Code artifact\nfunction greet(name) {\n  return `Hello, ${name}!`;\n}\n' },
+  markdown: { label: tk('Markdown'), content: '# Title\n\nWrite **Markdown** here. Math works too: $E = mc^2$.\n' },
+  code: { label: tk('Code snippet'), content: '// Code artifact\nfunction greet(name) {\n  return `Hello, ${name}!`;\n}\n' },
 };
 
 const EXT = { html: 'html', react: 'jsx', svg: 'svg', markdown: 'md' };
@@ -146,7 +146,7 @@ export default function ArtifactEditor() {
     try {
       const r = await api.patch(`/api/artifacts/${id}`, { title, type, language: type === 'code' ? language || null : null, content, note: note || undefined });
       await load();
-      toast.success(r.version !== art.current_version ? `Saved as version ${r.version}.` : 'Saved.');
+      toast.success(r.version !== art.current_version ? t('Saved as version {version}.', { version: r.version }) : t('Saved.'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -181,10 +181,10 @@ export default function ArtifactEditor() {
   };
 
   const applyTemplate = async (key) => {
-    const t = TEMPLATES[key];
-    if (content.trim() && !await dialog.confirm({ title: 'Replace content?', message: `Replace the current code with the "${t.label}" template?`, confirmLabel: 'Replace' })) return;
-    setType(t.type || key);
-    setContent(t.content);
+    const tpl = TEMPLATES[key];
+    if (content.trim() && !await dialog.confirm({ title: t('Replace content?'), message: t('Replace the current code with the "{label}" template?', { label: t(tpl.label) }), confirmLabel: t('Replace') })) return;
+    setType(tpl.type || key);
+    setContent(tpl.content);
   };
 
   const viewVersion = async (v) => {
@@ -204,52 +204,52 @@ export default function ArtifactEditor() {
     <div className="artifact-editor">
       <header className="doc-header">
         <div className="doc-header-left">
-          <IconButton icon="arrowLeft" label="Back to artifacts" onClick={() => navigate(art.project_id ? `/projects/${art.project_id}/artifacts` : '/artifacts')} />
-          <input className="table-title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Artifact title" maxLength={200} />
+          <IconButton icon="arrowLeft" label={t('Back to artifacts')} onClick={() => navigate(art.project_id ? `/projects/${art.project_id}/artifacts` : '/artifacts')} />
+          <input className="table-title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label={t('Artifact title')} maxLength={200} />
           <Badge>v{art.current_version}</Badge>
           {art.project_name && <Link to={`/projects/${art.project_id}`} className="crumb hide-sm"><Icon name="folder" size={13} />{art.project_name}</Link>}
-          {art.conversation_id && <Link to={`/chat/${art.conversation_id}`} className="crumb hide-sm"><Icon name="chat" size={13} />Source chat</Link>}
-          <span className={cx('save-status', dirty ? 'is-unsaved' : 'is-saved')}>{dirty ? 'Unsaved changes' : `Saved ${relativeTime(art.updated_at)}`}</span>
+          {art.conversation_id && <Link to={`/chat/${art.conversation_id}`} className="crumb hide-sm"><Icon name="chat" size={13} />{t('Source chat')}</Link>}
+          <span className={cx('save-status', dirty ? 'is-unsaved' : 'is-saved')}>{dirty ? t('Unsaved changes') : t('Saved {relativeTime}', { relativeTime: relativeTime(art.updated_at) })}</span>
         </div>
         <div className="doc-header-right">
-          <IconButton icon="history" label="Version history" active={historyOpen} onClick={() => setHistoryOpen((h) => !h)} />
-          <Menu align="end" trigger={<IconButton icon="dots" label="Artifact actions" />} items={[
-            { label: 'Download', icon: 'download', onClick: () => downloadBlob(content, `${safeFilename(title, 'artifact')}.${EXT[type] || 'txt'}`) },
-            { label: 'Copy code', icon: 'copy', onClick: () => navigator.clipboard.writeText(content).then(() => toast.success('Copied.')) },
+          <IconButton icon="history" label={t('Version history')} active={historyOpen} onClick={() => setHistoryOpen((h) => !h)} />
+          <Menu align="end" trigger={<IconButton icon="dots" label={t('Artifact actions')} />} items={[
+            { label: t('Download'), icon: 'download', onClick: () => downloadBlob(content, `${safeFilename(title, 'artifact')}.${EXT[type] || 'txt'}`) },
+            { label: t('Copy code'), icon: 'copy', onClick: () => navigator.clipboard.writeText(content).then(() => toast.success(t('Copied.'))) },
             {
-              label: 'Save with note…', icon: 'check', onClick: async () => {
-                const note = await dialog.prompt({ title: 'Save version', label: 'Version note', placeholder: 'What changed?', required: false });
+              label: t('Save with note…'), icon: 'check', onClick: async () => {
+                const note = await dialog.prompt({ title: t('Save version'), label: t('Version note'), placeholder: t('What changed?'), required: false });
                 if (note != null) save(note);
               },
             },
-            { label: 'Move to project', icon: 'folder', onClick: () => setMoving(true) },
+            { label: t('Move to project'), icon: 'folder', onClick: () => setMoving(true) },
             '-',
             {
-              label: 'Delete', icon: 'trash', danger: true, onClick: async () => {
-                if (!await dialog.confirm({ title: 'Delete artifact?', message: `"${title}" and all versions will be permanently deleted.`, confirmLabel: 'Delete', danger: true })) return;
+              label: t('Delete'), icon: 'trash', danger: true, onClick: async () => {
+                if (!await dialog.confirm({ title: t('Delete artifact?'), message: t('"{title}" and all versions will be permanently deleted.', { title }), confirmLabel: t('Delete'), danger: true })) return;
                 await api.del(`/api/artifacts/${id}`);
                 navigate('/artifacts');
               },
             },
           ]} />
-          <Button size="sm" variant="primary" onClick={() => save()} loading={saving} disabled={!dirty}>Save</Button>
+          <Button size="sm" variant="primary" onClick={() => save()} loading={saving} disabled={!dirty}>{t('Save')}</Button>
         </div>
       </header>
 
       <div className="artifact-toolbar">
-        <Select value={type} onChange={(e) => setType(e.target.value)} aria-label="Artifact type"
-          options={Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label }))} />
+        <Select value={type} onChange={(e) => setType(e.target.value)} aria-label={t('Artifact type')}
+          options={Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label: t(label) }))} />
         {type === 'code' && (
-          <Select value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Language"
-            options={[{ value: '', label: 'Auto-detect' }, ...LANGS.map((l) => ({ value: l, label: l }))]} />
+          <Select value={language} onChange={(e) => setLanguage(e.target.value)} aria-label={t('Language')}
+            options={[{ value: '', label: t('Auto-detect') }, ...LANGS.map((l) => ({ value: l, label: l }))]} />
         )}
-        <Menu trigger={<Button size="sm" variant="ghost" icon="plus">Template</Button>}
-          items={Object.entries(TEMPLATES).map(([k, t]) => ({ label: t.label, onClick: () => applyTemplate(k) }))} />
+        <Menu trigger={<Button size="sm" variant="ghost" icon="plus">{t('Template')}</Button>}
+          items={Object.entries(TEMPLATES).map(([k, tpl]) => ({ label: t(tpl.label), onClick: () => applyTemplate(k) }))} />
         <div className="grow" />
-        <Tabs value={view} onChange={setView} tabs={[{ value: 'code', label: 'Code' }, { value: 'split', label: 'Split' }, { value: 'preview', label: 'Preview' }]} />
+        <Tabs value={view} onChange={setView} tabs={[{ value: 'code', label: t('Code') }, { value: 'split', label: t('Split') }, { value: 'preview', label: t('Preview') }]} />
         {view !== 'code' && (
-          <div className="device-toggle hide-sm" role="group" aria-label="Preview width">
-            {[['full', 'monitor', 'Full width'], ['tablet', 'sidebar', 'Tablet'], ['mobile', 'menu', 'Mobile']].map(([v, icon, label]) => (
+          <div className="device-toggle hide-sm" role="group" aria-label={t('Preview width')}>
+            {[['full', 'monitor', t('Full width')], ['tablet', 'sidebar', t('Tablet')], ['mobile', 'menu', t('Mobile')]].map(([v, icon, label]) => (
               <IconButton key={v} icon={icon} label={label} active={device === v} onClick={() => setDevice(v)} />
             ))}
           </div>
@@ -260,17 +260,17 @@ export default function ArtifactEditor() {
         {view !== 'preview' && (
           <div className="artifact-code">
             <textarea ref={taRef} value={content} onChange={(e) => setContent(e.target.value)} onKeyDown={onTab} spellCheck={false}
-              aria-label="Artifact code" placeholder="Write or paste code here, or start from a template." />
+              aria-label={t('Artifact code')} placeholder={t('Write or paste code here, or start from a template.')} />
           </div>
         )}
         {view !== 'code' && (
           <div className="artifact-preview">
             {viewingVersion && (
               <div className="version-banner">
-                Viewing version {viewingVersion.version} · {dateTime(viewingVersion.created_at)}
+                {t('Viewing version {version} · {date}', { version: viewingVersion.version, date: dateTime(viewingVersion.created_at) })}
                 <div className="row-gap">
-                  <Button size="sm" onClick={() => { setContent(viewingVersion.content); setTitle(viewingVersion.title || title); setViewingVersion(null); toast.info('Version loaded into the editor. Save to restore it.'); }}>Restore</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setViewingVersion(null)}>Close</Button>
+                  <Button size="sm" onClick={() => { setContent(viewingVersion.content); setTitle(viewingVersion.title || title); setViewingVersion(null); toast.info(t('Version loaded into the editor. Save to restore it.')); }}>{t('Restore')}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setViewingVersion(null)}>{t('Close')}</Button>
                 </div>
               </div>
             )}
@@ -280,19 +280,19 @@ export default function ArtifactEditor() {
           </div>
         )}
         {historyOpen && (
-          <aside className="version-panel" aria-label="Version history">
-            <h4>Version history</h4>
+          <aside className="version-panel" aria-label={t('Version history')}>
+            <h4>{t('Version history')}</h4>
             {art.versions.map((v) => (
               <button key={v.id} type="button" className={cx('version-item', viewingVersion?.version === v.version && 'is-active')} onClick={() => viewVersion(v)}>
-                <span className="version-num">v{v.version}{v.version === art.current_version && <Badge tone="success">Current</Badge>}</span>
-                <span className="version-note">{v.note || 'No note'}</span>
+                <span className="version-num">v{v.version}{v.version === art.current_version && <Badge tone="success">{t('Current')}</Badge>}</span>
+                <span className="version-note">{v.note || t('No note')}</span>
                 <span className="version-time">{dateTime(v.created_at)}</span>
               </button>
             ))}
           </aside>
         )}
       </div>
-      <div className="sandbox-note"><Icon name="lock" size={12} /> Previews run in an isolated sandbox without network access or access to your account.</div>
+      <div className="sandbox-note"><Icon name="lock" size={12} /> {t('Previews run in an isolated sandbox without network access or access to your account.')}</div>
       <MoveToProjectDialog open={moving} currentProjectId={art.project_id} onClose={() => setMoving(false)} onMove={async (pid) => {
         setMoving(false);
         await api.patch(`/api/artifacts/${id}`, { project_id: pid }).catch((e) => toast.error(e));

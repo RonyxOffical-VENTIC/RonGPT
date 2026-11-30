@@ -17,6 +17,7 @@ process.env.RONGPT_SECRET = 'unit-test-secret';
 
 const { hashPassword, verifyPassword, encryptSecret, decryptSecret, maskSecret } = await import('../server/lib/crypto.js');
 const { validate, v, passwordIssues } = await import('../server/lib/validate.js');
+const { withLanguage, tr } = await import('../server/lib/i18n.js');
 const { TABLES, createTableSql } = await import('../server/db/schema.js');
 
 test('password hashing verifies only the correct password', async () => {
@@ -37,12 +38,17 @@ test('secrets round-trip through AES-GCM and detect tampering', () => {
   assert.equal(maskSecret('sk-test-123456789'), 'sk-••••6789');
 });
 
-test('validation rejects bad input', () => {
+test('validation rejects bad input', () => withLanguage('en', () => {
   assert.throws(() => validate({ email: 'nope' }, { email: v.email() }), /valid email/);
   assert.deepEqual(validate({ email: ' A@B.co ' }, { email: v.email() }), { email: 'a@b.co' });
   assert.throws(() => validate({ url: 'javascript:alert(1)' }, { url: v.url() }), /http/);
   assert.deepEqual(passwordIssues('Abcdefghi1'), []);
   assert.ok(passwordIssues('short').length >= 2);
+}));
+
+test('server messages follow the request language', () => {
+  assert.equal(withLanguage('de', () => tr('{name} is required.', { name: tr('Email') })), 'E-Mail ist erforderlich.');
+  assert.equal(withLanguage('en', () => tr('{name} is required.', { name: tr('Email') })), 'Email is required.');
 });
 
 test('schema renders DDL for every dialect', () => {

@@ -5,6 +5,7 @@ import { decryptSecret } from '../lib/crypto.js';
 import { parseJson, HttpError } from '../lib/http.js';
 import { openaiAdapter } from './adapters/openai.js';
 import { anthropicAdapter } from './adapters/anthropic.js';
+import { tr } from '../lib/i18n.js';
 
 const ADAPTERS = new Map([openaiAdapter, anthropicAdapter].map((a) => [a.type, a]));
 
@@ -34,8 +35,8 @@ export const CAPABILITIES = [
 ];
 
 export class AiNotConfiguredError extends HttpError {
-  constructor(message = 'No AI provider is configured. An administrator must add a provider and a model in Settings → AI.') {
-    super(409, message);
+  constructor(message) {
+    super(409, message || tr('No AI provider is configured. An administrator must add a provider and a model in Settings → AI.'));
     this.code = 'AI_NOT_CONFIGURED';
   }
 }
@@ -47,7 +48,7 @@ export function hydrateProvider(row) {
     apiKey = decryptSecret(row.api_key_enc);
     headers = parseJson(decryptSecret(row.headers_enc), {}) || {};
   } catch {
-    throw new HttpError(500, `Stored credentials for provider "${row.name}" could not be decrypted. Re-enter the API key.`);
+    throw new HttpError(500, tr('Stored credentials for provider "{name}" could not be decrypted. Re-enter the API key.', { name: row.name }));
   }
   return {
     id: row.id, name: row.name, type: row.type, baseUrl: row.base_url, apiKey, headers,
@@ -65,7 +66,7 @@ export async function resolveModel(modelId, userDefaultId) {
   const pick = rows.find((m) => m.id === modelId) || rows.find((m) => m.id === userDefaultId) || rows[0];
   const providerRow = await db().get('SELECT * FROM ai_providers WHERE id = ?', [pick.provider_id]);
   const adapter = getAdapter(providerRow.type);
-  if (!adapter) throw new HttpError(500, `No adapter is installed for provider type "${providerRow.type}".`);
+  if (!adapter) throw new HttpError(500, tr('No adapter is installed for provider type "{type}".', { type: providerRow.type }));
   return {
     model: { ...pick, capabilities: parseJson(pick.capabilities, []), config: parseJson(pick.config, {}) },
     provider: hydrateProvider(providerRow),

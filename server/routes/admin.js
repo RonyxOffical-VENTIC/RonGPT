@@ -15,6 +15,7 @@ import { PRODUCT, readLock, loadConfig, DATA_DIR, storageDir } from '../config.j
 import { directorySize } from '../files/storage.js';
 import { MIGRATIONS } from '../db/migrate.js';
 import { PERMISSIONS } from '../db/schema.js';
+import { tr } from '../lib/i18n.js';
 
 const startedAt = Date.now();
 
@@ -104,8 +105,8 @@ export function adminRouter() {
     });
     const settings = await getAppSettings();
     assertPassword(input.password, settings.password_min_length);
-    if (!(await db().get('SELECT id FROM roles WHERE id = ?', [input.role_id]))) throw badRequest('Unknown role.');
-    if (await db().get('SELECT id FROM users WHERE email = ?', [input.email])) throw badRequest('A user with this email already exists.');
+    if (!(await db().get('SELECT id FROM roles WHERE id = ?', [input.role_id]))) throw badRequest(tr('Unknown role.'));
+    if (await db().get('SELECT id FROM users WHERE email = ?', [input.email])) throw badRequest(tr('A user with this email already exists.'));
     const ts = Date.now();
     const id = uuid();
     await db().run(
@@ -121,19 +122,19 @@ export function adminRouter() {
     if (u?.role_id !== 'admin' || u.status !== 'active') return;
     if (nextRole === 'admin' && nextStatus === 'active') return;
     const n = await db().get("SELECT COUNT(*) AS n FROM users WHERE role_id = 'admin' AND status = 'active'");
-    if (Number(n.n) <= 1) throw badRequest('At least one active administrator is required.');
+    if (Number(n.n) <= 1) throw badRequest(tr('At least one active administrator is required.'));
   }
 
   r.patch('/users/:id', requirePermission('admin.users'), ah(async (req, res) => {
     const u = await db().get('SELECT * FROM users WHERE id = ?', [req.params.id]);
-    if (!u) throw notFound('User not found.');
+    if (!u) throw notFound(tr('User not found.'));
     const input = validate(req.body, {
       name: v.string({ max: 100 }), email: v.email({ required: false }), role_id: v.string({ max: 64 }),
       status: v.oneOf(['active', 'disabled']),
     });
-    if (input.role_id && !(await db().get('SELECT id FROM roles WHERE id = ?', [input.role_id]))) throw badRequest('Unknown role.');
+    if (input.role_id && !(await db().get('SELECT id FROM roles WHERE id = ?', [input.role_id]))) throw badRequest(tr('Unknown role.'));
     if (input.email && input.email !== u.email && await db().get('SELECT id FROM users WHERE email = ?', [input.email])) {
-      throw badRequest('A user with this email already exists.');
+      throw badRequest(tr('A user with this email already exists.'));
     }
     await guardLastAdmin(u.id, input.role_id || u.role_id, input.status || u.status);
     await db().run('UPDATE users SET name = ?, email = ?, role_id = ?, status = ?, updated_at = ? WHERE id = ?',
@@ -145,7 +146,7 @@ export function adminRouter() {
 
   r.post('/users/:id/reset-link', requirePermission('admin.users'), ah(async (req, res) => {
     const u = await db().get('SELECT id, email FROM users WHERE id = ?', [req.params.id]);
-    if (!u) throw notFound('User not found.');
+    if (!u) throw notFound(tr('User not found.'));
     const token = await createResetLink(u.id, req.user.id);
     const settings = await getAppSettings();
     const base = settings.app_url || `${req.protocol}://${req.headers.host}`;
@@ -161,8 +162,8 @@ export function adminRouter() {
 
   r.delete('/users/:id', requirePermission('admin.users'), ah(async (req, res) => {
     const u = await db().get('SELECT id, email FROM users WHERE id = ?', [req.params.id]);
-    if (!u) throw notFound('User not found.');
-    if (u.id === req.user.id) throw badRequest('Use account settings to delete your own account.');
+    if (!u) throw notFound(tr('User not found.'));
+    if (u.id === req.user.id) throw badRequest(tr('Use account settings to delete your own account.'));
     await guardLastAdmin(u.id, null, null);
     await deleteUserData(u.id);
     await db().run('DELETE FROM users WHERE id = ?', [u.id]);
@@ -186,8 +187,8 @@ export function adminRouter() {
 
   r.put('/roles/:id', requirePermission('admin.users'), ah(async (req, res) => {
     const role = await db().get('SELECT * FROM roles WHERE id = ?', [req.params.id]);
-    if (!role) throw notFound('Role not found.');
-    if (role.id === 'admin') throw badRequest('The administrator role always has every permission.');
+    if (!role) throw notFound(tr('Role not found.'));
+    if (role.id === 'admin') throw badRequest(tr('The administrator role always has every permission.'));
     const { permissions } = validate(req.body, {
       permissions: v.array({ of: (p) => (PERMISSIONS.includes(p) ? [p] : [undefined, `Unknown permission ${p}`]) }),
     });
@@ -217,10 +218,10 @@ export function adminRouter() {
       try {
         new Intl.DateTimeFormat('en', { timeZone: input.timezone });
       } catch {
-        throw badRequest('Unknown timezone.');
+        throw badRequest(tr('Unknown timezone.'));
       }
     }
-    if (input.default_role && !(await db().get('SELECT id FROM roles WHERE id = ?', [input.default_role]))) throw badRequest('Unknown role.');
+    if (input.default_role && !(await db().get('SELECT id FROM roles WHERE id = ?', [input.default_role]))) throw badRequest(tr('Unknown role.'));
     const patch = Object.fromEntries(Object.entries(input).filter(([k]) => k in APP_SETTING_DEFAULTS));
     const next = await updateAppSettings(patch);
     await audit(req, 'admin.settings_updated', { details: Object.keys(patch) });

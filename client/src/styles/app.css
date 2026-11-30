@@ -574,6 +574,7 @@ body.focus-mode .sidebar { display: none; }
 .installer-lead { font-size: 18px; color: var(--text-2); font-family: var(--font-serif); }
 .installer-credit-inline { display: flex; gap: 10px; justify-content: center; color: var(--muted); font-size: 13px; margin: 6px 0 18px; flex-wrap: wrap; }
 .installer-credit-inline .sep { color: var(--faint); }
+.lang-switch { display: flex; gap: 6px; margin-bottom: 8px; }
 .setup-key { width: 100%; max-width: 340px; text-align: left; margin-bottom: 8px; }
 .setup-key .input { text-align: center; font-family: var(--font-mono); letter-spacing: 0.12em; font-size: 16px; height: 44px; }
 .step-head { margin-bottom: 24px; }

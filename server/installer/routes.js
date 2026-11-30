@@ -16,6 +16,7 @@ import { hashPassword, encryptSecret, uuid } from '../lib/crypto.js';
 import { runRequirementChecks } from './checks.js';
 import { rateLimit } from '../middleware/auth.js';
 import { systemLog } from '../lib/log.js';
+import { tr } from '../lib/i18n.js';
 
 const LANGUAGES = ['en', 'de', 'fr', 'es', 'it', 'nl', 'pt', 'pl', 'tr', 'ja', 'zh'];
 
@@ -28,8 +29,8 @@ function keyMatches(given) {
 }
 
 function guard(req, res, next) {
-  if (isInstalled()) return next(new HttpError(403, 'RonGPT is already installed. The installer is locked.'));
-  if (!keyMatches(req.headers['x-setup-key'])) return next(new HttpError(401, 'A valid setup key is required.'));
+  if (isInstalled()) return next(new HttpError(403, tr('RonGPT is already installed. The installer is locked.')));
+  if (!keyMatches(req.headers['x-setup-key'])) return next(new HttpError(401, tr('A valid setup key is required.')));
   next();
 }
 
@@ -67,11 +68,11 @@ function validateDb(input) {
   const cfg = validate(input, dbSchema);
   if (cfg.type === 'sqlite') {
     cfg.file = cfg.file || 'data/rongpt.sqlite';
-    if (!/\.(sqlite|sqlite3|db)$/i.test(cfg.file)) throw badRequest('SQLite file must end with .sqlite, .sqlite3 or .db');
+    if (!/\.(sqlite|sqlite3|db)$/i.test(cfg.file)) throw badRequest(tr('SQLite file must end with .sqlite, .sqlite3 or .db'));
   } else {
-    if (!cfg.host) throw badRequest('Host is required.');
-    if (!cfg.name) throw badRequest('Database name is required.');
-    if (!cfg.user) throw badRequest('Username is required.');
+    if (!cfg.host) throw badRequest(tr('Host is required.'));
+    if (!cfg.name) throw badRequest(tr('Database name is required.'));
+    if (!cfg.user) throw badRequest(tr('Username is required.'));
     cfg.port = cfg.port || (cfg.type === 'postgres' ? 5432 : 3306);
   }
   return cfg;
@@ -88,7 +89,7 @@ function validateTimezone(tz) {
 
 function validateEnvironment(input) {
   const env = validate(input, envSchema);
-  if (env.storage_path.includes('\0')) throw badRequest('Storage location is invalid.');
+  if (env.storage_path.includes('\0')) throw badRequest(tr('Storage location is invalid.'));
   return env;
 }
 
@@ -137,8 +138,8 @@ export function installerRouter({ onInstalled }) {
   });
 
   r.post('/verify-key', rateLimit({ windowMs: 10 * 60_000, max: 10 }), (req, res, next) => {
-    if (isInstalled()) return next(new HttpError(403, 'RonGPT is already installed. The installer is locked.'));
-    if (!keyMatches(req.body?.key)) return next(badRequest('The setup key is not correct. Check the server console or data/setup-token.txt.'));
+    if (isInstalled()) return next(new HttpError(403, tr('RonGPT is already installed. The installer is locked.')));
+    if (!keyMatches(req.body?.key)) return next(badRequest(tr('The setup key is not correct. Check the server console or data/setup-token.txt.')));
     res.json({ ok: true });
   });
 
@@ -174,7 +175,7 @@ export function installerRouter({ onInstalled }) {
       fs.mkdirSync(storage, { recursive: true });
       fs.accessSync(storage, fs.constants.W_OK);
     } catch (err) {
-      throw badRequest(`Storage location is not writable: ${err.message}`);
+      throw badRequest(tr('Storage location is not writable: {v0}', { v0: err.message }));
     }
     res.json({ ok: true, resolved: { storage } });
   }));
@@ -187,12 +188,12 @@ export function installerRouter({ onInstalled }) {
 
   r.post('/create-database', guard, ah(async (req, res) => {
     const cfg = validateDb(req.body);
-    if (cfg.type === 'sqlite') return res.json({ ok: true, message: 'SQLite databases are created automatically.' });
+    if (cfg.type === 'sqlite') return res.json({ ok: true, message: tr('SQLite databases are created automatically.') });
     const admin = await createDatabase({ ...cfg, name: cfg.type === 'postgres' ? 'postgres' : undefined });
     try {
       const q = cfg.type === 'postgres' ? `CREATE DATABASE "${cfg.name}"` : `CREATE DATABASE \`${cfg.name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`;
       await admin.exec(q);
-      res.json({ ok: true, message: `Database "${cfg.name}" was created.` });
+      res.json({ ok: true, message: tr('Database "{name}" was created.', { name: cfg.name }) });
     } catch (err) {
       res.json({ ok: false, error: err.message });
     } finally {
@@ -205,14 +206,14 @@ export function installerRouter({ onInstalled }) {
     const env = validateEnvironment(req.body?.environment);
     const dbCfg = validateDb(req.body?.database);
     const config = validate(req.body?.configuration, configSchema);
-    if (!validateTimezone(config.timezone)) throw badRequest('Unknown timezone.');
+    if (!validateTimezone(config.timezone)) throw badRequest(tr('Unknown timezone.'));
     const admin = validate(req.body?.admin, {
       name: v.string({ required: true, max: 100, label: 'Display name' }),
       email: v.email(),
       password: v.string({ required: true, max: 256, trim: false, label: 'Password' }),
     });
     const issues = passwordIssues(admin.password, 10);
-    if (issues.length) throw badRequest(`Password must contain ${issues.join(', ')}.`);
+    if (issues.length) throw badRequest(tr('Password must contain {issues}.', { issues: issues.join(', ') }));
 
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache');
@@ -232,45 +233,45 @@ export function installerRouter({ onInstalled }) {
     let database;
     try {
       const storage = resolveStorage(env.storage_path);
-      await step('dirs', 'Initializing directories', async () => {
+      await step('dirs', tr('Initializing directories'), async () => {
         for (const d of [DATA_DIR, LOG_DIR, storage, path.join(storage, 'uploads')]) {
           fs.mkdirSync(d, { recursive: true });
           fs.accessSync(d, fs.constants.W_OK);
         }
-        return `Data: ${DATA_DIR} · Storage: ${storage}`;
+        return tr('Data: {data} · Storage: {storage}', { data: DATA_DIR, storage });
       });
 
-      await step('env', 'Preparing environment and secrets', async () => {
+      await step('env', tr('Preparing environment and secrets'), async () => {
         getMasterKey({ create: true });
-        return process.env.RONGPT_SECRET ? 'Using RONGPT_SECRET.' : 'Generated encryption key (data/secret.key).';
+        return process.env.RONGPT_SECRET ? tr('Using RONGPT_SECRET.') : tr('Generated encryption key (data/secret.key).');
       });
 
-      await step('db', 'Connecting to database', async () => {
+      await step('db', tr('Connecting to database'), async () => {
         const conn = { ...dbCfg, file: dbCfg.type === 'sqlite' ? resolveSqlitePath(dbCfg.file) : undefined };
         database = await createDatabase(conn);
         await database.get('SELECT 1 AS ok');
         return await database.version();
       });
 
-      await step('migrate', 'Running database migrations', async () => {
+      await step('migrate', tr('Running database migrations'), async () => {
         const applied = await runMigrations(database, (msg) => send({ type: 'log', message: msg }));
-        return applied.length ? `Applied ${applied.length} migration(s).` : 'Schema already up to date.';
+        return applied.length ? tr('Applied {count} migration(s).', { count: applied.length }) : tr('Schema already up to date.');
       });
 
-      await step('admin', 'Creating administrator account', async () => {
+      await step('admin', tr('Creating administrator account'), async () => {
         const count = await database.get('SELECT COUNT(*) AS n FROM users');
         const existing = await database.get('SELECT id FROM users WHERE email = ?', [admin.email]);
-        if (existing) throw new Error('A user with this email already exists in the selected database.');
+        if (existing) throw new Error(tr('A user with this email already exists in the selected database.'));
         const ts = Date.now();
         const id = uuid();
         await database.run(
           'INSERT INTO users (id, email, name, password_hash, role_id, status, created_at, updated_at, password_changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [id, admin.email, admin.name, await hashPassword(admin.password), 'admin', 'active', ts, ts, ts],
         );
-        return Number(count?.n) > 0 ? `Added ${admin.email} to existing user base.` : `Created ${admin.email}.`;
+        return Number(count?.n) > 0 ? tr('Added {email} to existing user base.', { email: admin.email }) : tr('Created {email}.', { email: admin.email });
       });
 
-      await step('settings', 'Saving application configuration', async () => {
+      await step('settings', tr('Saving application configuration'), async () => {
         const ts = Date.now();
         const values = {
           app_name: env.app_name, app_url: env.app_url, default_language: config.default_language,
@@ -298,22 +299,22 @@ export function installerRouter({ onInstalled }) {
           installedAt: new Date().toISOString(),
         };
         saveConfig(fileCfg);
-        return 'Configuration written to data/config.json.';
+        return tr('Configuration written to data/config.json.');
       });
 
-      await step('lock', 'Locking installer', async () => {
+      await step('lock', tr('Locking installer'), async () => {
         fs.writeFileSync(LOCK_FILE, JSON.stringify({
           installedAt: new Date().toISOString(), version: PRODUCT.version, by: admin.email, database: dbCfg.type,
         }, null, 2));
         fs.rmSync(SETUP_TOKEN_FILE, { force: true });
-        return 'Installer locked. A reset requires server access (npm run installer:reset).';
+        return tr('Installer locked. A reset requires server access (npm run installer:reset).');
       });
 
-      await step('init', 'Starting application', async () => {
+      await step('init', tr('Starting application'), async () => {
         resetConfigCache();
         await onInstalled(database);
         database = null; // now owned by the application
-        return 'RonGPT is running.';
+        return tr('RonGPT is running.');
       });
 
       systemLog('info', 'Installation completed', { admin: admin.email, database: dbCfg.type });

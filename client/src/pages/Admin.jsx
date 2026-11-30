@@ -11,11 +11,11 @@ import {
   Switch, cx, useDialog, useToast,
 } from '../components/ui.jsx';
 import AiManagement from '../components/AiManagement.jsx';
-
+import { t, tk } from '../i18n/index.js';
 const SECTIONS = [
-  ['overview', 'Overview', 'activity', 'admin.access'], ['users', 'Users', 'users', 'admin.users'], ['roles', 'Roles', 'key', 'admin.access'],
-  ['ai', 'AI providers', 'cpu', 'admin.providers'], ['settings', 'Configuration', 'settings', 'admin.settings'],
-  ['security', 'Security', 'lock', 'admin.settings'], ['logs', 'Logs', 'history', 'admin.logs'],
+  ['overview', tk('Overview'), 'activity', 'admin.access'], ['users', tk('Users'), 'users', 'admin.users'], ['roles', tk('Roles'), 'key', 'admin.access'],
+  ['ai', tk('AI providers'), 'cpu', 'admin.providers'], ['settings', tk('Configuration'), 'settings', 'admin.settings'],
+  ['security', tk('Security'), 'lock', 'admin.settings'], ['logs', tk('Logs'), 'history', 'admin.logs'],
 ];
 
 function Stat({ label, value, sub }) {
@@ -32,64 +32,64 @@ function Overview() {
   const c = d.counts;
   return (
     <div className="admin-overview">
-      {c.models_available === 0 && <Alert tone="warn" title="AI is not configured">Chat and AI actions are unavailable until a provider with at least one available model is added. <NavLink to="/admin/ai">Configure AI</NavLink></Alert>}
+      {c.models_available === 0 && <Alert tone="warn" title={t('AI is not configured')}>{t('Chat and AI actions are unavailable until a provider with at least one available model is added.')} <NavLink to="/admin/ai">{t('Configure AI')}</NavLink></Alert>}
       <div className="stat-grid">
-        <Stat label="Users" value={c.users} sub={`${c.active_users} active · ${c.active_sessions} sessions`} />
-        <Stat label="Conversations" value={c.conversations.toLocaleString()} sub={`${c.messages.toLocaleString()} messages · ${c.messages_24h} in 24 h`} />
-        <Stat label="Workspace" value={(c.documents + c.tables + c.artifacts).toLocaleString()} sub={`${c.documents} docs · ${c.tables} tables · ${c.artifacts} artifacts`} />
-        <Stat label="Projects" value={c.projects} />
-        <Stat label="Files" value={c.files} sub={formatBytes(d.storage.fileBytes)} />
-        <Stat label="AI" value={`${c.models_available} model${c.models_available === 1 ? '' : 's'}`} sub={`${c.providers_enabled} of ${c.providers} providers enabled`} />
+        <Stat label={t('Users')} value={c.users} sub={t('{active} active · {sessions} sessions', { active: c.active_users, sessions: c.active_sessions })} />
+        <Stat label={t('Conversations')} value={c.conversations.toLocaleString()} sub={t('{messages} messages · {recent} in 24 h', { messages: c.messages.toLocaleString(), recent: c.messages_24h })} />
+        <Stat label={t('Workspace')} value={(c.documents + c.tables + c.artifacts).toLocaleString()} sub={t('{docs} docs · {tables} tables · {artifacts} artifacts', { docs: c.documents, tables: c.tables, artifacts: c.artifacts })} />
+        <Stat label={t('Projects')} value={c.projects} />
+        <Stat label={t('Files')} value={c.files} sub={formatBytes(d.storage.fileBytes)} />
+        <Stat label={t('AI')} value={t('{n} model(s)', { n: c.models_available })} sub={t('{enabled} of {total} providers enabled', { enabled: c.providers_enabled, total: c.providers })} />
       </div>
       <div className="admin-cards">
         <section className="card">
-          <div className="card-head"><h3><StatusDot status={d.database.ok ? 'ok' : 'error'} /> Database</h3><IconButton icon="refresh" label="Refresh" onClick={load} /></div>
+          <div className="card-head"><h3><StatusDot status={d.database.ok ? 'ok' : 'error'} /> {t('Database')}</h3><IconButton icon="refresh" label={t('Refresh')} onClick={load} /></div>
           {d.database.ok ? (
             <dl className="kv">
-              <dt>Engine</dt><dd>{d.database.version}</dd>
-              <dt>Latency</dt><dd>{d.database.latencyMs} ms</dd>
-              {d.database.info?.file && <><dt>File</dt><dd className="break">{d.database.info.file}</dd></>}
-              {d.database.info?.host && <><dt>Host</dt><dd>{d.database.info.host}:{d.database.info.port} / {d.database.info.database}</dd></>}
-              {d.database.sizeBytes != null && <><dt>Size</dt><dd>{formatBytes(d.database.sizeBytes)}</dd></>}
-              <dt>Migrations</dt><dd>{d.database.migrations.applied} of {d.database.migrations.total} applied{d.database.migrations.pending.length ? ` · pending: ${d.database.migrations.pending.join(', ')}` : ''}</dd>
+              <dt>{t('Engine')}</dt><dd>{d.database.version}</dd>
+              <dt>{t('Latency')}</dt><dd>{d.database.latencyMs} ms</dd>
+              {d.database.info?.file && <><dt>{t('File')}</dt><dd className="break">{d.database.info.file}</dd></>}
+              {d.database.info?.host && <><dt>{t('Host')}</dt><dd>{d.database.info.host}:{d.database.info.port} / {d.database.info.database}</dd></>}
+              {d.database.sizeBytes != null && <><dt>{t('Size')}</dt><dd>{formatBytes(d.database.sizeBytes)}</dd></>}
+              <dt>{t('Migrations')}</dt><dd>{d.database.migrations.applied} of {d.database.migrations.total} applied{d.database.migrations.pending.length ? t(' · pending: {v0}', { v0: d.database.migrations.pending.join(', ') }) : ''}</dd>
             </dl>
           ) : <Alert tone="error">{d.database.error}</Alert>}
         </section>
         <section className="card">
-          <h3>Storage</h3>
+          <h3>{t('Storage')}</h3>
           <dl className="kv">
-            <dt>Location</dt><dd className="break">{d.storage.path}</dd>
-            <dt>Uploaded files</dt><dd>{formatBytes(d.storage.fileBytes)} in database records</dd>
-            <dt>On disk</dt><dd>{formatBytes(d.storage.onDisk.bytes)} · {d.storage.onDisk.files} files</dd>
-            {d.storage.disk && <><dt>Volume free</dt><dd>{formatBytes(d.storage.disk.free)} of {formatBytes(d.storage.disk.total)}</dd></>}
+            <dt>{t('Location')}</dt><dd className="break">{d.storage.path}</dd>
+            <dt>{t('Uploaded files')}</dt><dd>{formatBytes(d.storage.fileBytes)} {t('in database records')}</dd>
+            <dt>{t('On disk')}</dt><dd>{formatBytes(d.storage.onDisk.bytes)} · {d.storage.onDisk.files} files</dd>
+            {d.storage.disk && <><dt>{t('Volume free')}</dt><dd>{formatBytes(d.storage.disk.free)} of {formatBytes(d.storage.disk.total)}</dd></>}
           </dl>
           {d.storage.disk && <div className="progress"><span style={{ width: `${100 - (d.storage.disk.free / d.storage.disk.total) * 100}%` }} /></div>}
         </section>
         <section className="card">
-          <h3>System</h3>
+          <h3>{t('System')}</h3>
           <dl className="kv">
-            <dt>Version</dt><dd>RonGPT {d.product.version}</dd>
-            <dt>Runtime</dt><dd>Node.js {d.system.node} · {d.system.env}</dd>
-            <dt>Platform</dt><dd>{d.system.platform} ({d.system.arch}) · {d.system.cpus} CPUs</dd>
-            <dt>Host</dt><dd>{d.system.hostname} · PID {d.system.pid}</dd>
-            <dt>Uptime</dt><dd>{duration(d.system.uptimeSec)}</dd>
-            <dt>Process memory</dt><dd>{formatBytes(d.system.memory.rss)} RSS · {formatBytes(d.system.memory.heapUsed)} heap</dd>
-            <dt>System memory</dt><dd>{formatBytes(d.system.systemMemory.free)} free of {formatBytes(d.system.systemMemory.total)}</dd>
+            <dt>{t('Version')}</dt><dd>RonGPT {d.product.version}</dd>
+            <dt>{t('Runtime')}</dt><dd>{t('Node.js')} {d.system.node} · {d.system.env}</dd>
+            <dt>{t('Platform')}</dt><dd>{d.system.platform} ({d.system.arch}) · {d.system.cpus} {t('CPUs')}</dd>
+            <dt>{t('Host')}</dt><dd>{d.system.hostname} {t('· PID')} {d.system.pid}</dd>
+            <dt>{t('Uptime')}</dt><dd>{duration(d.system.uptimeSec)}</dd>
+            <dt>{t('Process memory')}</dt><dd>{formatBytes(d.system.memory.rss)} {t('RSS ·')} {formatBytes(d.system.memory.heapUsed)} heap</dd>
+            <dt>{t('System memory')}</dt><dd>{formatBytes(d.system.systemMemory.free)} {t('free of')} {formatBytes(d.system.systemMemory.total)}</dd>
           </dl>
         </section>
         <section className="card">
-          <h3>Installation</h3>
+          <h3>{t('Installation')}</h3>
           <dl className="kv">
-            <dt>Status</dt><dd>{d.installation.locked ? <Badge tone="success">Installed · installer locked</Badge> : <Badge tone="warn">Lock file missing</Badge>}</dd>
-            <dt>Installed</dt><dd>{d.installation.installedAt ? dateTime(Date.parse(d.installation.installedAt)) : '—'}</dd>
-            <dt>Installed by</dt><dd>{d.installation.installedBy || '—'}</dd>
-            <dt>Environment</dt><dd>{d.installation.environment || '—'}</dd>
-            <dt>Data directory</dt><dd className="break">{d.installation.dataDir}</dd>
+            <dt>{t('Status')}</dt><dd>{d.installation.locked ? <Badge tone="success">{t('Installed · installer locked')}</Badge> : <Badge tone="warn">{t('Lock file missing')}</Badge>}</dd>
+            <dt>{t('Installed')}</dt><dd>{d.installation.installedAt ? dateTime(Date.parse(d.installation.installedAt)) : '—'}</dd>
+            <dt>{t('Installed by')}</dt><dd>{d.installation.installedBy || '—'}</dd>
+            <dt>{t('Environment')}</dt><dd>{d.installation.environment || '—'}</dd>
+            <dt>{t('Data directory')}</dt><dd className="break">{d.installation.dataDir}</dd>
           </dl>
-          <p className="muted small">To rerun the installer, stop the server and run <code>npm run installer:reset</code> on the host.</p>
+          <p className="muted small">{t('To rerun the installer, stop the server and run')} <code>npm run installer:reset</code> {t('on the host.')}</p>
         </section>
       </div>
-      <div className="admin-credit">RonGPT · Developed by Ronyx · Powered by Magic Services</div>
+      <div className="admin-credit">{t('RonGPT · Developed by Ronyx · Powered by Magic Services')}</div>
     </div>
   );
 }
@@ -100,8 +100,8 @@ function UserDialog({ open, onClose, roles, onSaved }) {
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (open) { setForm({ name: '', email: '', password: '', role_id: 'member' }); setError(''); } }, [open]);
   return (
-    <Modal open={open} onClose={onClose} title="Add user" size="sm"
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={async () => {
+    <Modal open={open} onClose={onClose} title={t('Add user')} size="sm"
+      footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" loading={saving} onClick={async () => {
         setSaving(true);
         setError('');
         try {
@@ -112,13 +112,13 @@ function UserDialog({ open, onClose, roles, onSaved }) {
         } finally {
           setSaving(false);
         }
-      }}>Create user</Button></>}>
+      }}>{t('Create user')}</Button></>}>
       <div className="stack">
-        <Input label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <Input label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        <Input label="Initial password" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
-          hint="Share it securely; the user can change it in Settings → Security." />
-        <Select label="Role" value={form.role_id} onChange={(e) => setForm({ ...form, role_id: e.target.value })} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
+        <Input label={t('Name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <Input label={t('Email')} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        <Input label={t('Initial password')} type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+          hint={t('Share it securely; the user can change it in Settings → Security.')} />
+        <Select label={t('Role')} value={form.role_id} onChange={(e) => setForm({ ...form, role_id: e.target.value })} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
         {error && <Alert tone="error">{error}</Alert>}
       </div>
     </Modal>
@@ -153,39 +153,39 @@ function Users() {
   return (
     <>
       <div className="list-toolbar">
-        <SearchInput value={q} onChange={setQ} placeholder="Search users" />
+        <SearchInput value={q} onChange={setQ} placeholder={t('Search users')} />
         <div className="grow" />
-        <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>Add user</Button>
+        <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>{t('Add user')}</Button>
       </div>
       <div className="file-table-wrap">
         <table className="file-table">
-          <thead><tr><th>User</th><th>Role</th><th className="hide-sm">Status</th><th className="hide-md">Chats</th><th className="hide-md">Storage</th><th className="hide-sm">Last sign-in</th><th aria-label="Actions" /></tr></thead>
+          <thead><tr><th>{t('User')}</th><th>{t('Role')}</th><th className="hide-sm">{t('Status')}</th><th className="hide-md">{t('Chats')}</th><th className="hide-md">{t('Storage')}</th><th className="hide-sm">{t('Last sign-in')}</th><th aria-label={t('Actions')} /></tr></thead>
           <tbody>
             {filtered.map((u) => (
               <tr key={u.id}>
-                <td><div className="user-cell"><span className="avatar sm">{u.name.slice(0, 1).toUpperCase()}</span><div><div>{u.name}{u.id === me.id && <span className="muted"> (you)</span>}</div><div className="muted small">{u.email}</div></div></div></td>
+                <td><div className="user-cell"><span className="avatar sm">{u.name.slice(0, 1).toUpperCase()}</span><div><div>{u.name}{u.id === me.id && <span className="muted"> {t('(you)')}</span>}</div><div className="muted small">{u.email}</div></div></div></td>
                 <td>
-                  <select className="input select compact" value={u.role_id} aria-label={`Role for ${u.name}`} onChange={(e) => update(u, { role_id: e.target.value }, 'Role updated.')}>
+                  <select className="input select compact" value={u.role_id} aria-label={t('Role for {name}', { name: u.name })} onChange={(e) => update(u, { role_id: e.target.value }, t('Role updated.'))}>
                     {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                   </select>
                 </td>
-                <td className="hide-sm"><Badge tone={u.status === 'active' ? 'success' : 'neutral'}>{u.status === 'active' ? 'Active' : 'Disabled'}</Badge></td>
+                <td className="hide-sm"><Badge tone={u.status === 'active' ? 'success' : 'neutral'}>{u.status === 'active' ? t('Active') : t('Disabled')}</Badge></td>
                 <td className="hide-md muted">{u.conversation_count}</td>
                 <td className="hide-md muted">{formatBytes(u.storage_bytes)}</td>
-                <td className="hide-sm muted">{u.last_login_at ? relativeTime(u.last_login_at) : 'Never'}</td>
+                <td className="hide-sm muted">{u.last_login_at ? relativeTime(u.last_login_at) : t('Never')}</td>
                 <td className="actions-cell">
-                  <Menu align="end" trigger={<IconButton icon="dots" label={`Options for ${u.name}`} />} items={[
+                  <Menu align="end" trigger={<IconButton icon="dots" label={t('Options for {name}', { name: u.name })} />} items={[
                     {
-                      label: 'Edit name / email', icon: 'edit', onClick: async () => {
-                        const name = await dialog.prompt({ title: 'Edit name', label: 'Name', defaultValue: u.name });
+                      label: t('Edit name / email'), icon: 'edit', onClick: async () => {
+                        const name = await dialog.prompt({ title: t('Edit name'), label: t('Name'), defaultValue: u.name });
                         if (name == null) return;
-                        const email = await dialog.prompt({ title: 'Edit email', label: 'Email', defaultValue: u.email });
+                        const email = await dialog.prompt({ title: t('Edit email'), label: t('Email'), defaultValue: u.email });
                         if (email == null) return;
                         update(u, { name, email }, 'User updated.');
                       },
                     },
                     {
-                      label: 'Create password reset link', icon: 'link', onClick: async () => {
+                      label: t('Create password reset link'), icon: 'link', onClick: async () => {
                         try {
                           setResetLink({ user: u, ...(await api.post(`/api/admin/users/${u.id}/reset-link`)) });
                         } catch (e) {
@@ -193,15 +193,15 @@ function Users() {
                         }
                       },
                     },
-                    { label: 'Sign out all sessions', icon: 'logout', onClick: () => api.post(`/api/admin/users/${u.id}/revoke-sessions`).then((r) => toast.success(`Revoked ${r.revoked} session(s).`)).catch((e) => toast.error(e)) },
-                    u.id !== me.id && { label: u.status === 'active' ? 'Disable account' : 'Enable account', icon: 'lock', onClick: () => update(u, { status: u.status === 'active' ? 'disabled' : 'active' }, 'Status updated.') },
+                    { label: t('Sign out all sessions'), icon: 'logout', onClick: () => api.post(`/api/admin/users/${u.id}/revoke-sessions`).then((r) => toast.success(t('Revoked {revoked} session(s).', { revoked: r.revoked }))).catch((e) => toast.error(e)) },
+                    u.id !== me.id && { label: u.status === 'active' ? t('Disable account') : t('Enable account'), icon: 'lock', onClick: () => update(u, { status: u.status === 'active' ? 'disabled' : 'active' }, 'Status updated.') },
                     u.id !== me.id && '-',
                     u.id !== me.id && {
-                      label: 'Delete user', icon: 'trash', danger: true, onClick: async () => {
-                        if (!await dialog.confirm({ title: 'Delete user?', message: `${u.email} and all of their data will be permanently deleted.`, confirmLabel: 'Delete', danger: true })) return;
+                      label: t('Delete user'), icon: 'trash', danger: true, onClick: async () => {
+                        if (!await dialog.confirm({ title: t('Delete user?'), message: t('{email} and all of their data will be permanently deleted.', { email: u.email }), confirmLabel: t('Delete'), danger: true })) return;
                         try {
                           await api.del(`/api/admin/users/${u.id}`);
-                          toast.success('User deleted.');
+                          toast.success(t('User deleted.'));
                           load();
                         } catch (e) {
                           toast.error(e);
@@ -215,10 +215,10 @@ function Users() {
           </tbody>
         </table>
       </div>
-      <UserDialog open={adding} roles={roles} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); toast.success('User created.'); load(); }} />
-      <Modal open={Boolean(resetLink)} onClose={() => setResetLink(null)} title="Password reset link" size="md"
-        footer={<Button variant="primary" onClick={() => setResetLink(null)}>Done</Button>}>
-        <p className="dialog-message">Send this one-time link to {resetLink?.user.email} through a secure channel. It expires in {resetLink?.expiresInHours} hours.</p>
+      <UserDialog open={adding} roles={roles} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); toast.success(t('User created.')); load(); }} />
+      <Modal open={Boolean(resetLink)} onClose={() => setResetLink(null)} title={t('Password reset link')} size="md"
+        footer={<Button variant="primary" onClick={() => setResetLink(null)}>{t('Done')}</Button>}>
+        <p className="dialog-message">{t('Send this one-time link to {email} through a secure channel. It expires in {hours} hours.', { email: resetLink?.user.email, hours: resetLink?.expiresInHours })}</p>
         <div className="copy-field"><code>{resetLink?.url}</code><CopyButton text={resetLink?.url || ''} /></div>
       </Modal>
     </>
@@ -233,8 +233,8 @@ function Roles() {
   useEffect(() => { load(); }, [load]);
   if (!data) return <SkeletonList />;
   const LABELS = {
-    'chat.use': 'Chat & AI actions', 'documents.use': 'Documents', 'tables.use': 'Tables', 'artifacts.use': 'Artifacts', 'projects.use': 'Projects', 'files.use': 'Files',
-    'admin.access': 'Admin dashboard', 'admin.users': 'Manage users & roles', 'admin.providers': 'Manage AI providers', 'admin.settings': 'Application configuration', 'admin.logs': 'View logs',
+    'chat.use': t('Chat & AI actions'), 'documents.use': t('Documents'), 'tables.use': t('Tables'), 'artifacts.use': t('Artifacts'), 'projects.use': t('Projects'), 'files.use': t('Files'),
+    'admin.access': t('Admin dashboard'), 'admin.users': t('Manage users & roles'), 'admin.providers': t('Manage AI providers'), 'admin.settings': t('Application configuration'), 'admin.logs': t('View logs'),
   };
   const toggle = async (role, perm, on) => {
     const permissions = on ? [...role.permissions, perm] : role.permissions.filter((p) => p !== perm);
@@ -248,7 +248,7 @@ function Roles() {
   return (
     <div className="file-table-wrap">
       <table className="file-table roles-table">
-        <thead><tr><th>Permission</th>{data.roles.map((r) => <th key={r.id}>{r.name}<div className="muted small">{r.user_count} users</div></th>)}</tr></thead>
+        <thead><tr><th>{t('Permission')}</th>{data.roles.map((r) => <th key={r.id}>{r.name}<div className="muted small">{r.user_count} users</div></th>)}</tr></thead>
         <tbody>
           {data.permissions.map((p) => (
             <tr key={p}>
@@ -260,7 +260,7 @@ function Roles() {
           ))}
         </tbody>
       </table>
-      <p className="muted small">The Administrator role always has every permission. Changes apply to signed-in users immediately.</p>
+      <p className="muted small">{t('The Administrator role always has every permission. Changes apply to signed-in users immediately.')}</p>
     </div>
   );
 }
@@ -279,7 +279,7 @@ function AppConfig({ security }) {
   const save = async (patch) => {
     try {
       setS(await api.patch('/api/admin/settings', patch));
-      toast.success('Configuration saved.');
+      toast.success(t('Configuration saved.'));
       reload();
     } catch (e) {
       toast.error(e);
@@ -294,38 +294,38 @@ function AppConfig({ security }) {
   if (security) {
     return (
       <div className="settings-rows">
-        <div className="setting-row"><div className="setting-text"><div className="setting-label">Self-registration</div><div className="setting-desc">Anyone who can reach this server can create an account.</div></div>
+        <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Self-registration')}</div><div className="setting-desc">{t('Anyone who can reach this server can create an account.')}</div></div>
           <Switch checked={s.registration_enabled} onChange={(v) => save({ registration_enabled: v })} /></div>
-        <div className="setting-row"><div className="setting-text"><div className="setting-label">Role for new accounts</div></div>
+        <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Role for new accounts')}</div></div>
           <Select value={s.default_role} onChange={(e) => save({ default_role: e.target.value })} options={roles.filter((r) => r.id !== 'admin').map((r) => ({ value: r.id, label: r.name }))} /></div>
-        <Num k="password_min_length" label="Minimum password length" min={8} max={128} />
-        <Num k="session_ttl_hours" label="Session lifetime (hours)" min={1} max={720} desc="Idle sessions expire after this time." />
-        <Num k="remember_days" label="“Remember me” duration (days)" min={1} max={365} />
-        <div className="setting-row"><div className="setting-text"><div className="setting-label">Store IP addresses</div><div className="setting-desc">Recorded with sessions and audit events.</div></div>
+        <Num k="password_min_length" label={t('Minimum password length')} min={8} max={128} />
+        <Num k="session_ttl_hours" label={t('Session lifetime (hours)')} min={1} max={720} desc={t('Idle sessions expire after this time.')} />
+        <Num k="remember_days" label={t('“Remember me” duration (days)')} min={1} max={365} />
+        <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Store IP addresses')}</div><div className="setting-desc">{t('Recorded with sessions and audit events.')}</div></div>
           <Switch checked={s.store_ip_addresses} onChange={(v) => save({ store_ip_addresses: v })} /></div>
-        <div className="setting-row"><div className="setting-text"><div className="setting-label">Expired sessions</div><div className="setting-desc">Expired sessions are also removed hourly.</div></div>
-          <Button size="sm" onClick={() => api.post('/api/admin/sessions/prune').then((r) => toast.success(`Removed ${r.removed} expired session(s).`))}>Remove now</Button></div>
-        <Alert tone="info" title="Built-in protections">Passwords are hashed with scrypt, provider keys are encrypted with AES-256-GCM, sessions use HttpOnly cookies, state-changing requests require a CSRF token, sign-in is rate limited and artifacts run in an isolated sandbox.</Alert>
+        <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Expired sessions')}</div><div className="setting-desc">{t('Expired sessions are also removed hourly.')}</div></div>
+          <Button size="sm" onClick={() => api.post('/api/admin/sessions/prune').then((r) => toast.success(t('Removed {removed} expired session(s).', { removed: r.removed })))}>{t('Remove now')}</Button></div>
+        <Alert tone="info" title={t('Built-in protections')}>{t('Passwords are hashed with scrypt, provider keys are encrypted with AES-256-GCM, sessions use HttpOnly cookies, state-changing requests require a CSRF token, sign-in is rate limited and artifacts run in an isolated sandbox.')}</Alert>
       </div>
     );
   }
   return (
     <div className="settings-rows">
-      <div className="setting-row"><div className="setting-text"><div className="setting-label">Application name</div></div>
+      <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Application name')}</div></div>
         <Input defaultValue={s.app_name} maxLength={60} style={{ width: 240 }} onBlur={(e) => e.target.value !== s.app_name && save({ app_name: e.target.value })} /></div>
-      <div className="setting-row"><div className="setting-text"><div className="setting-label">Application URL</div><div className="setting-desc">Used for password reset links.</div></div>
+      <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Application URL')}</div><div className="setting-desc">{t('Used for password reset links.')}</div></div>
         <Input defaultValue={s.app_url} style={{ width: 280 }} onBlur={(e) => e.target.value !== s.app_url && save({ app_url: e.target.value })} /></div>
-      <div className="setting-row"><div className="setting-text"><div className="setting-label">Default theme</div></div>
+      <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Default theme')}</div></div>
         <Select value={s.default_theme} onChange={(e) => save({ default_theme: e.target.value })} options={['system', 'light', 'dark'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} /></div>
-      <div className="setting-row"><div className="setting-text"><div className="setting-label">Default language</div></div>
+      <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Default language')}</div></div>
         <Select value={s.default_language} onChange={(e) => save({ default_language: e.target.value })}
           options={['en', 'de', 'fr', 'es', 'it', 'nl', 'pt', 'pl', 'tr', 'ja', 'zh'].map((v) => ({ value: v, label: v.toUpperCase() }))} /></div>
-      <div className="setting-row"><div className="setting-text"><div className="setting-label">Timezone</div></div>
+      <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Timezone')}</div></div>
         <Select value={s.timezone} onChange={(e) => save({ timezone: e.target.value })} options={tz.map((t) => ({ value: t, label: t }))} /></div>
-      <Num k="max_upload_mb" label="Maximum upload size (MB)" min={1} max={1024} />
-      <div className="setting-row"><div className="setting-text"><div className="setting-label">Name chats from the first message</div></div>
+      <Num k="max_upload_mb" label={t('Maximum upload size (MB)')} min={1} max={1024} />
+      <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Name chats from the first message')}</div></div>
         <Switch checked={s.auto_title_chats} onChange={(v) => save({ auto_title_chats: v })} /></div>
-      <div className="setting-row"><div className="setting-text"><div className="setting-label">Activity logging</div><div className="setting-desc">Record workspace activity in the audit log. Security events are always recorded.</div></div>
+      <div className="setting-row"><div className="setting-text"><div className="setting-label">{t('Activity logging')}</div><div className="setting-desc">{t('Record workspace activity in the audit log. Security events are always recorded.')}</div></div>
         <Switch checked={s.activity_logging} onChange={(v) => save({ activity_logging: v })} /></div>
     </div>
   );
@@ -349,24 +349,24 @@ function Logs() {
     <>
       <div className="list-toolbar">
         <div className="tabs">
-          {[['audit', 'Audit log'], ['system', 'System log']].map(([v, l]) => <button key={v} type="button" className={cx('tab', tab === v && 'is-active')} onClick={() => setTab(v)}>{l}</button>)}
+          {[['audit', t('Audit log')], ['system', t('System log')]].map(([v, l]) => <button key={v} type="button" className={cx('tab', tab === v && 'is-active')} onClick={() => setTab(v)}>{l}</button>)}
         </div>
-        {tab === 'audit' && <SearchInput value={q} onChange={setQ} placeholder="Filter by action" />}
-        {tab === 'audit' && <Select value={level} onChange={(e) => setLevel(e.target.value)} options={[{ value: '', label: 'All levels' }, { value: 'info', label: 'Info' }, { value: 'warn', label: 'Warning' }]} />}
-        <IconButton icon="refresh" label="Refresh" onClick={load} />
+        {tab === 'audit' && <SearchInput value={q} onChange={setQ} placeholder={t('Filter by action')} />}
+        {tab === 'audit' && <Select value={level} onChange={(e) => setLevel(e.target.value)} options={[{ value: '', label: t('All levels') }, { value: 'info', label: t('Info') }, { value: 'warn', label: t('Warning') }]} />}
+        <IconButton icon="refresh" label={t('Refresh')} onClick={load} />
         {tab === 'audit' && <Button size="sm" variant="ghost" onClick={async () => {
-          if (!await dialog.confirm({ title: 'Prune audit log?', message: 'Entries older than 90 days will be deleted.', confirmLabel: 'Prune' })) return;
+          if (!await dialog.confirm({ title: t('Prune audit log?'), message: t('Entries older than 90 days will be deleted.'), confirmLabel: t('Prune') })) return;
           const r = await api.del('/api/admin/logs?older_than_days=90');
-          toast.success(`Removed ${r.removed} entries.`);
+          toast.success(t('Removed {removed} entries.', { removed: r.removed }));
           load();
-        }}>Prune &gt; 90 days</Button>}
+        }}>{t('Prune > 90 days')}ays</Button>}
       </div>
       {!data && <SkeletonList />}
       {data && tab === 'audit' && (
-        data.audit.length === 0 ? <p className="muted">No audit entries.</p> : (
+        data.audit.length === 0 ? <p className="muted">{t('No audit entries.')}</p> : (
           <div className="file-table-wrap">
             <table className="file-table log-table">
-              <thead><tr><th>Time</th><th>Action</th><th className="hide-sm">User</th><th className="hide-md">Details</th><th className="hide-md">IP</th></tr></thead>
+              <thead><tr><th>{t('Time')}</th><th>{t('Action')}</th><th className="hide-sm">{t('User')}</th><th className="hide-md">{t('Details')}</th><th className="hide-md">{t('IP')}</th></tr></thead>
               <tbody>{data.audit.map((l) => (
                 <tr key={l.id} className={l.level === 'warn' ? 'is-warn' : ''}>
                   <td className="nowrap muted">{dateTime(l.created_at)}</td>
@@ -381,7 +381,7 @@ function Logs() {
         )
       )}
       {data && tab === 'system' && (
-        data.system.length === 0 ? <p className="muted">No system log entries.</p>
+        data.system.length === 0 ? <p className="muted">{t('No system log entries.')}</p>
           : <pre className="system-log">{data.system.map((l) => `${l.t || ''}  ${(l.level || '').toUpperCase().padEnd(5)}  ${l.message}${l.extra ? `  ${JSON.stringify(l.extra)}` : ''}`).join('\n')}</pre>
       )}
     </>
@@ -399,14 +399,14 @@ export default function Admin() {
   return (
     <div className="page">
       <div className="page-inner settings-layout">
-        <nav className="settings-nav" aria-label="Admin sections">
-          <h1>Admin</h1>
+        <nav className="settings-nav" aria-label={t('Admin sections')}>
+          <h1>{t('Admin')}</h1>
           {visible.map(([k, l, icon]) => (
-            <NavLink key={k} to={`/admin/${k}`} className={() => cx('settings-link', current[0] === k && 'is-active')}><Icon name={icon} size={15} />{l}</NavLink>
+            <NavLink key={k} to={`/admin/${k}`} className={() => cx('settings-link', current[0] === k && 'is-active')}><Icon name={icon} size={15} />{t(l)}</NavLink>
           ))}
         </nav>
         <div className="settings-content">
-          <div className="section-head"><div><h2>{current[1]}</h2></div></div>
+          <div className="section-head"><div><h2>{t(current[1])}</h2></div></div>
           {views[current[0]] || <Spinner />}
         </div>
       </div>

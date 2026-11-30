@@ -2,6 +2,7 @@
 // This covers many hosted providers, gateways and local servers; the base URL,
 // paths, key and headers come entirely from the administrator's configuration.
 import { readSse, errorFromResponse } from '../sse.js';
+import { tr } from '../../lib/i18n.js';
 
 function headers(provider) {
   const h = { 'Content-Type': 'application/json', ...(provider.headers || {}) };
@@ -52,7 +53,7 @@ export const openaiAdapter = {
     if (!res.ok) throw await errorFromResponse(res);
     const body = await res.json().catch(() => ({}));
     const ids = Array.isArray(body.data) ? body.data.map((m) => m.id).filter(Boolean) : [];
-    return { message: `Connected. The endpoint reported ${ids.length} model identifier(s).`, discovered: ids };
+    return { message: tr('Connected. The endpoint reported {count} model identifier(s).', { count: ids.length }), discovered: ids };
   },
 
   async *streamChat({ provider, model, messages, system, signal, maxTokens, temperature }) {
@@ -89,7 +90,7 @@ export const openaiAdapter = {
       } catch {
         continue;
       }
-      if (j.error) throw new Error(j.error.message || 'Provider stream error');
+      if (j.error) throw new Error(j.error.message || tr('Provider stream error'));
       const choice = j.choices?.[0];
       const delta = choice?.delta?.content;
       if (delta) yield { type: 'text', text: delta };

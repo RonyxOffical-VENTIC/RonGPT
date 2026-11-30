@@ -7,7 +7,7 @@ import { Icon } from './icons.jsx';
 import {
   Button, EmptyState, ErrorState, IconButton, Menu, Modal, PageHeader, SearchInput, Select, SkeletonList, useDebounced, useDialog, useToast,
 } from './ui.jsx';
-
+import { t } from '../i18n/index.js';
 export function useProjects() {
   const [projects, setProjects] = useState([]);
   useEffect(() => {
@@ -21,11 +21,11 @@ export function MoveToProjectDialog({ open, onClose, currentProjectId, onMove })
   const [value, setValue] = useState(currentProjectId || '');
   useEffect(() => setValue(currentProjectId || ''), [currentProjectId, open]);
   return (
-    <Modal open={open} onClose={onClose} title="Move to project" size="sm"
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => onMove(value || null)}>Move</Button></>}>
-      <Select label="Project" value={value} onChange={(e) => setValue(e.target.value)}
-        options={[{ value: '', label: 'No project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
-      {projects.length === 0 && <p className="muted small">You have no projects yet. Create one under Projects.</p>}
+    <Modal open={open} onClose={onClose} title={t('Move to project')} size="sm"
+      footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" onClick={() => onMove(value || null)}>{t('Move')}</Button></>}>
+      <Select label={t('Project')} value={value} onChange={(e) => setValue(e.target.value)}
+        options={[{ value: '', label: t('No project') }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
+      {projects.length === 0 && <p className="muted small">{t('You have no projects yet. Create one under Projects.')}</p>}
     </Modal>
   );
 }
@@ -33,6 +33,8 @@ export function MoveToProjectDialog({ open, onClose, currentProjectId, onMove })
 export default function ResourceList({
   kind, title, description, endpoint, icon, pathFor, createLabel, onCreate, renameField = 'title', renderMeta, projectId, embedded, extraActions,
 }) {
+  const kindLabel = { document: t('document'), table: t('table'), artifact: t('artifact') }[kind] || kind;
+  const kindsLabel = { document: t('documents'), table: t('tables'), artifact: t('artifacts') }[kind] || kind;
   const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
   const [q, setQ] = useState('');
@@ -61,7 +63,7 @@ export default function ResourceList({
   }, [load]);
 
   const rename = async (item) => {
-    const name = await dialog.prompt({ title: `Rename ${kind}`, label: 'Name', defaultValue: item[renameField] });
+    const name = await dialog.prompt({ title: t('Rename {kind}', { kind: kindLabel }), label: t('Name'), defaultValue: item[renameField] });
     if (name == null) return;
     try {
       if (kind === 'table') await api.put(`${endpoint}/${item.id}`, { name: name.trim() });
@@ -73,13 +75,13 @@ export default function ResourceList({
   };
   const remove = async (item) => {
     const ok = await dialog.confirm({
-      title: `Delete ${kind}?`, message: `"${item[renameField]}" will be permanently deleted.`, confirmLabel: 'Delete', danger: true,
+      title: t('Delete {kind}?', { kind: kindLabel }), message: t('"{v0}" will be permanently deleted.', { v0: item[renameField] }), confirmLabel: t('Delete'), danger: true,
     });
     if (!ok) return;
     try {
       await api.del(`${endpoint}/${item.id}`);
       setItems((list) => list.filter((x) => x.id !== item.id));
-      toast.success(`${kind[0].toUpperCase()}${kind.slice(1)} deleted.`);
+      toast.success(t('Deleted.'));
     } catch (e) {
       toast.error(e);
     }
@@ -90,7 +92,7 @@ export default function ResourceList({
     try {
       if (kind === 'table') await api.put(`${endpoint}/${item.id}`, { project_id: projectIdValue });
       else await api.patch(`${endpoint}/${item.id}`, { project_id: projectIdValue });
-      toast.success(projectIdValue ? 'Moved to project.' : 'Removed from project.');
+      toast.success(projectIdValue ? t('Moved to project.') : t('Removed from project.'));
       load();
     } catch (e) {
       toast.error(e);
@@ -100,16 +102,16 @@ export default function ResourceList({
   const body = (
     <>
       <div className="list-toolbar">
-        <SearchInput value={q} onChange={setQ} placeholder={`Search ${kind}s`} />
+        <SearchInput value={q} onChange={setQ} placeholder={t('Search {kinds}', { kinds: kindsLabel })} />
         {!projectId && projects.length > 0 && (
-          <Select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Filter by project"
-            options={[{ value: '', label: 'All projects' }, { value: 'none', label: 'Not in a project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
+          <Select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} aria-label={t('Filter by project')}
+            options={[{ value: '', label: t('All projects') }, { value: 'none', label: t('Not in a project') }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
         )}
       </div>
       {error && <ErrorState error={error} onRetry={load} />}
       {!error && !items && <SkeletonList rows={6} />}
       {items && items.length === 0 && (
-        <EmptyState icon={icon} title={q ? `No ${kind}s match "${q}"` : `No ${kind}s yet`}
+        <EmptyState icon={icon} title={q ? t('No {kinds} match "{q}"', { kinds: kindsLabel, q }) : t('No {kinds} yet', { kinds: kindsLabel })}
           action={!q && <Button variant="primary" icon="plus" onClick={onCreate}>{createLabel}</Button>}>
           {!q && description}
         </EmptyState>
@@ -129,13 +131,13 @@ export default function ResourceList({
                 </span>
                 <span className="resource-time">{relativeTime(item.updated_at)}</span>
               </Link>
-              <Menu align="end" className="resource-menu" trigger={<IconButton icon="dots" label={`Options for ${item[renameField]}`} />} items={[
-                { label: 'Open', icon: 'external', onClick: () => navigate(pathFor(item)) },
-                { label: 'Rename', icon: 'edit', onClick: () => rename(item) },
-                { label: 'Move to project', icon: 'folder', onClick: () => setMoving(item) },
+              <Menu align="end" className="resource-menu" trigger={<IconButton icon="dots" label={t('Options for {v0}', { v0: item[renameField] })} />} items={[
+                { label: t('Open'), icon: 'external', onClick: () => navigate(pathFor(item)) },
+                { label: t('Rename'), icon: 'edit', onClick: () => rename(item) },
+                { label: t('Move to project'), icon: 'folder', onClick: () => setMoving(item) },
                 ...(extraActions ? extraActions(item, load) : []),
                 '-',
-                { label: 'Delete', icon: 'trash', danger: true, onClick: () => remove(item) },
+                { label: t('Delete'), icon: 'trash', danger: true, onClick: () => remove(item) },
               ]} />
             </li>
           ))}

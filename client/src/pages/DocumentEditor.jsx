@@ -14,7 +14,7 @@ import { Icon } from '../components/icons.jsx';
 import { Button, ErrorState, IconButton, Menu, Spinner, cx, useDialog, useToast } from '../components/ui.jsx';
 import { MoveToProjectDialog } from '../components/ResourceList.jsx';
 import AiResultDialog from '../components/AiResultDialog.jsx';
-
+import { t, tk } from '../i18n/index.js';
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
 turndown.addRule('table', {
   filter: 'table',
@@ -31,8 +31,8 @@ turndown.addRule('underline', { filter: ['u'], replacement: (c) => `<u>${c}</u>`
 const marked = new Marked({ gfm: true });
 
 const AI_ACTIONS = [
-  ['improve', 'Improve writing'], ['rewrite', 'Rewrite'], ['summarize', 'Summarize'], ['expand', 'Expand'],
-  ['shorten', 'Shorten'], ['explain', 'Explain'], ['translate', 'Translate…'], ['continue', 'Continue writing'],
+  ['improve', tk('Improve writing')], ['rewrite', tk('Rewrite')], ['summarize', tk('Summarize')], ['expand', tk('Expand')],
+  ['shorten', tk('Shorten')], ['explain', tk('Explain')], ['translate', tk('Translate…')], ['continue', tk('Continue writing')],
 ];
 
 function Toolbar({ editor, onLink }) {
@@ -53,47 +53,47 @@ function Toolbar({ editor, onLink }) {
     </button>
   );
   return (
-    <div className="editor-toolbar" role="toolbar" aria-label="Formatting">
-      <B icon="undo" label="Undo (Ctrl+Z)" onClick={() => chain().undo().run()} disabled={!s.canUndo} />
-      <B icon="redo" label="Redo (Ctrl+Shift+Z)" onClick={() => chain().redo().run()} disabled={!s.canRedo} />
+    <div className="editor-toolbar" role="toolbar" aria-label={t('Formatting')}>
+      <B icon="undo" label={t('Undo (Ctrl+Z)')} onClick={() => chain().undo().run()} disabled={!s.canUndo} />
+      <B icon="redo" label={t('Redo (Ctrl+Shift+Z)')} onClick={() => chain().redo().run()} disabled={!s.canRedo} />
       <span className="tb-sep" />
-      <select className="tb-select" aria-label="Text style" value={s.heading}
+      <select className="tb-select" aria-label={t('Text style')} value={s.heading}
         onChange={(e) => {
           const l = Number(e.target.value);
           if (l) chain().toggleHeading({ level: l }).run();
           else chain().setParagraph().run();
         }}>
-        <option value={0}>Paragraph</option><option value={1}>Heading 1</option><option value={2}>Heading 2</option><option value={3}>Heading 3</option>
+        <option value={0}>{t('Paragraph')}</option><option value={1}>{t('Heading 1')}</option><option value={2}>{t('Heading 2')}</option><option value={3}>{t('Heading 3')}</option>
       </select>
       <span className="tb-sep" />
-      <B icon="bold" label="Bold (Ctrl+B)" active={s.bold} onClick={() => chain().toggleBold().run()} />
-      <B icon="italic" label="Italic (Ctrl+I)" active={s.italic} onClick={() => chain().toggleItalic().run()} />
-      <B icon="underline" label="Underline (Ctrl+U)" active={s.underline} onClick={() => chain().toggleUnderline().run()} />
-      <B icon="strike" label="Strikethrough" active={s.strike} onClick={() => chain().toggleStrike().run()} />
+      <B icon="bold" label={t('Bold (Ctrl+B)')} active={s.bold} onClick={() => chain().toggleBold().run()} />
+      <B icon="italic" label={t('Italic (Ctrl+I)')} active={s.italic} onClick={() => chain().toggleItalic().run()} />
+      <B icon="underline" label={t('Underline (Ctrl+U)')} active={s.underline} onClick={() => chain().toggleUnderline().run()} />
+      <B icon="strike" label={t('Strikethrough')} active={s.strike} onClick={() => chain().toggleStrike().run()} />
       <span className="tb-sep" />
-      <B icon="list" label="Bulleted list" active={s.bullet} onClick={() => chain().toggleBulletList().run()} />
-      <B icon="listOrdered" label="Numbered list" active={s.ordered} onClick={() => chain().toggleOrderedList().run()} />
-      <B icon="quote" label="Quote" active={s.quote} onClick={() => chain().toggleBlockquote().run()} />
-      <B icon="code" label="Code block" active={s.code} onClick={() => chain().toggleCodeBlock().run()} />
-      <B icon="link" label="Link (Ctrl+K)" active={s.link} onClick={onLink} />
+      <B icon="list" label={t('Bulleted list')} active={s.bullet} onClick={() => chain().toggleBulletList().run()} />
+      <B icon="listOrdered" label={t('Numbered list')} active={s.ordered} onClick={() => chain().toggleOrderedList().run()} />
+      <B icon="quote" label={t('Quote')} active={s.quote} onClick={() => chain().toggleBlockquote().run()} />
+      <B icon="code" label={t('Code block')} active={s.code} onClick={() => chain().toggleCodeBlock().run()} />
+      <B icon="link" label={t('Link (Ctrl+K)')} active={s.link} onClick={onLink} />
       <span className="tb-sep" />
-      <Menu trigger={<button type="button" className={cx('tb-btn', s.table && 'is-active')} aria-label="Table" title="Table"><Icon name="table" size={16} /></button>}
+      <Menu trigger={<button type="button" className={cx('tb-btn', s.table && 'is-active')} aria-label={t('Table')} title={t('Table')}><Icon name="table" size={16} /></button>}
         items={s.table ? [
-          { label: 'Add row above', onClick: () => chain().addRowBefore().run() },
-          { label: 'Add row below', onClick: () => chain().addRowAfter().run() },
-          { label: 'Add column left', onClick: () => chain().addColumnBefore().run() },
-          { label: 'Add column right', onClick: () => chain().addColumnAfter().run() },
-          { label: 'Toggle header row', onClick: () => chain().toggleHeaderRow().run() },
+          { label: t('Add row above'), onClick: () => chain().addRowBefore().run() },
+          { label: t('Add row below'), onClick: () => chain().addRowAfter().run() },
+          { label: t('Add column left'), onClick: () => chain().addColumnBefore().run() },
+          { label: t('Add column right'), onClick: () => chain().addColumnAfter().run() },
+          { label: t('Toggle header row'), onClick: () => chain().toggleHeaderRow().run() },
           '-',
-          { label: 'Delete row', onClick: () => chain().deleteRow().run() },
-          { label: 'Delete column', onClick: () => chain().deleteColumn().run() },
-          { label: 'Delete table', danger: true, onClick: () => chain().deleteTable().run() },
+          { label: t('Delete row'), onClick: () => chain().deleteRow().run() },
+          { label: t('Delete column'), onClick: () => chain().deleteColumn().run() },
+          { label: t('Delete table'), danger: true, onClick: () => chain().deleteTable().run() },
         ] : [
-          { label: 'Insert 3 × 3 table', icon: 'table', onClick: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-          { label: 'Insert 5 × 4 table', icon: 'table', onClick: () => chain().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run() },
+          { label: t('Insert 3 × 3 table'), icon: 'table', onClick: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+          { label: t('Insert 5 × 4 table'), icon: 'table', onClick: () => chain().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run() },
         ]} />
-      <B icon="minus" label="Divider" onClick={() => chain().setHorizontalRule().run()} />
-      <B icon="close" label="Clear formatting" onClick={() => chain().unsetAllMarks().clearNodes().run()} />
+      <B icon="minus" label={t('Divider')} onClick={() => chain().setHorizontalRule().run()} />
+      <B icon="close" label={t('Clear formatting')} onClick={() => chain().unsetAllMarks().clearNodes().run()} />
     </div>
   );
 }
@@ -124,7 +124,7 @@ export default function DocumentEditor() {
       StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } } }),
       TableKit.configure({ table: { resizable: true } }),
       CharacterCount,
-      Placeholder.configure({ placeholder: 'Start writing…' }),
+      Placeholder.configure({ placeholder: t('Start writing…') }),
     ],
     editorProps: { attributes: { class: 'prose', spellcheck: settings.editor_spellcheck !== false ? 'true' : 'false' } },
     onUpdate: () => {
@@ -149,7 +149,7 @@ export default function DocumentEditor() {
     } catch (e) {
       dirty.current = true;
       setStatus('error');
-      toast.error(`Could not save: ${e.message}`);
+      toast.error(t('Could not save: {v0}', { v0: e.message }));
     }
   }, [editor, doc, id, toast]);
 
@@ -236,7 +236,7 @@ export default function DocumentEditor() {
 
   const setLink = async () => {
     const prev = editor.getAttributes('link').href || '';
-    const url = await dialog.prompt({ title: prev ? 'Edit link' : 'Insert link', label: 'URL', defaultValue: prev, placeholder: 'https://', required: false });
+    const url = await dialog.prompt({ title: prev ? t('Edit link') : t('Insert link'), label: t('URL'), defaultValue: prev, placeholder: 'https://', required: false });
     if (url == null) return;
     if (!url.trim()) return editor.chain().focus().extendMarkRange('link').unsetLink().run();
     const safe = /^(https?:|mailto:)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
@@ -277,24 +277,24 @@ export default function DocumentEditor() {
     else html = text.split(/\n{2,}/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`).join('');
     const clean = DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'script', 'iframe', 'form'] });
     const replace = editor.isEmpty || await dialog.confirm({
-      title: 'Import document', message: `Replace the current content with "${file.name}"? Choose Cancel to append it instead.`, confirmLabel: 'Replace',
+      title: t('Import document'), message: t('Replace the current content with "{name}"? Choose Cancel to append it instead.', { name: file.name }), confirmLabel: t('Replace'),
     });
     if (replace) editor.commands.setContent(clean, { emitUpdate: true });
     else editor.chain().focus('end').insertContent(clean).run();
-    toast.success(`Imported ${file.name}.`);
+    toast.success(t('Imported {name}.', { name: file.name }));
   };
 
   const runAi = async (task, label) => {
     const { from, to, empty } = editor.state.selection;
     const text = empty ? editor.getText() : editor.state.doc.textBetween(from, to, '\n\n');
-    if (!text.trim()) return toast.info('Write or select some text first.');
+    if (!text.trim()) return toast.info(t('Write or select some text first.'));
     let language;
     if (task === 'translate') {
-      language = await dialog.prompt({ title: 'Translate', label: 'Target language', placeholder: 'e.g. German', defaultValue: '' });
+      language = await dialog.prompt({ title: t('Translate'), label: t('Target language'), placeholder: t('e.g. German'), defaultValue: '' });
       if (!language) return;
     }
     setAiRequest({
-      title: `${label.replace('…', '')}${empty ? ' · whole document' : ' · selection'}`,
+      title: `${t(label).replace('…', '')} · ${empty ? t('whole document') : t('selection')}`,
       payload: { scope: 'document', task, text, language },
       range: empty ? null : { from, to },
     });
@@ -309,15 +309,16 @@ export default function DocumentEditor() {
   };
 
   const remove = async () => {
-    if (!await dialog.confirm({ title: 'Delete document?', message: `"${title}" will be permanently deleted.`, confirmLabel: 'Delete', danger: true })) return;
+    if (!await dialog.confirm({ title: t('Delete document?'), message: t('"{title}" will be permanently deleted.', { title }), confirmLabel: t('Delete'), danger: true })) return;
     dirty.current = false;
     await api.del(`/api/documents/${id}`);
-    toast.success('Document deleted.');
+    toast.success(t('Document deleted.'));
     navigate('/documents');
   };
 
   const statusLabel = useMemo(() => ({
-    saved: savedAt ? `Saved ${relativeTime(savedAt)}` : 'Saved', saving: 'Saving…', unsaved: settings.editor_autosave === false ? 'Unsaved changes · Ctrl+S' : 'Unsaved changes', error: 'Save failed',
+    saved: savedAt ? t('Saved {when}', { when: relativeTime(savedAt) }) : t('Saved'), saving: t('Saving…'),
+    unsaved: settings.editor_autosave === false ? t('Unsaved changes · Ctrl+S') : t('Unsaved changes'), error: t('Save failed'),
   }[status]), [status, savedAt, settings.editor_autosave]);
 
   if (error) return <div className="page"><ErrorState error={error} /></div>;
@@ -327,33 +328,33 @@ export default function DocumentEditor() {
     <div className={cx('doc-editor', `width-${settings.editor_width || 'normal'}`, `font-${settings.editor_font || 'serif'}`, focus && 'is-focus')}>
       <header className="doc-header">
         <div className="doc-header-left">
-          <IconButton icon="arrowLeft" label="Back to documents" onClick={() => navigate(doc.project_id ? `/projects/${doc.project_id}/documents` : '/documents')} />
+          <IconButton icon="arrowLeft" label={t('Back to documents')} onClick={() => navigate(doc.project_id ? `/projects/${doc.project_id}/documents` : '/documents')} />
           {doc.project_name && <Link to={`/projects/${doc.project_id}`} className="crumb"><Icon name="folder" size={13} />{doc.project_name}</Link>}
           <span className={cx('save-status', `is-${status}`)}>{statusLabel}</span>
         </div>
         <div className="doc-header-right">
-          <Menu align="end" trigger={<Button size="sm" icon="sparkle" variant={aiConfigured ? 'secondary' : 'ghost'}>AI</Button>}
+          <Menu align="end" trigger={<Button size="sm" icon="sparkle" variant={aiConfigured ? 'secondary' : 'ghost'}>{t('AI')}</Button>}
             items={aiConfigured
-              ? AI_ACTIONS.map(([task, label]) => ({ label, onClick: () => runAi(task, label) }))
-              : [{ label: 'Requires an AI provider', icon: 'info', disabled: true }, ...AI_ACTIONS.map(([, label]) => ({ label, disabled: true }))]} />
-          <IconButton icon="list" label="Toggle outline" active={outlineOpen} onClick={() => setOutlineOpen((o) => !o)} />
-          <IconButton icon="maximize" label={focus ? 'Exit focus mode' : 'Focus mode'} active={focus} onClick={() => setFocus((f) => !f)} />
-          <Menu align="end" trigger={<IconButton icon="dots" label="Document actions" />} items={[
-            { label: 'Save now', icon: 'check', hint: 'Ctrl S', onClick: () => { dirty.current = true; save(); } },
+              ? AI_ACTIONS.map(([task, label]) => ({ label: t(label), onClick: () => runAi(task, label) }))
+              : [{ label: t('Requires an AI provider'), icon: 'info', disabled: true }, ...AI_ACTIONS.map(([, label]) => ({ label: t(label), disabled: true }))]} />
+          <IconButton icon="list" label={t('Toggle outline')} active={outlineOpen} onClick={() => setOutlineOpen((o) => !o)} />
+          <IconButton icon="maximize" label={focus ? t('Exit focus mode') : t('Focus mode')} active={focus} onClick={() => setFocus((f) => !f)} />
+          <Menu align="end" trigger={<IconButton icon="dots" label={t('Document actions')} />} items={[
+            { label: t('Save now'), icon: 'check', hint: t('Ctrl S'), onClick: () => { dirty.current = true; save(); } },
             {
-              label: `Export (${{ markdown: 'Markdown', html: 'HTML', txt: 'text' }[settings.export_format] || 'Markdown'})`, icon: 'download',
+              label: t('Export ({format})', { format: { markdown: 'Markdown', html: 'HTML', txt: t('Plain text') }[settings.export_format] || 'Markdown' }), icon: 'download',
               onClick: () => exportAs({ markdown: 'md', html: 'html', txt: 'txt' }[settings.export_format] || 'md'),
             },
             '-',
-            { label: 'Export Markdown', icon: 'download', onClick: () => exportAs('md') },
-            { label: 'Export HTML', icon: 'download', onClick: () => exportAs('html') },
-            { label: 'Export plain text', icon: 'download', onClick: () => exportAs('txt') },
-            { label: 'Print / Save as PDF', icon: 'download', onClick: () => exportAs('print') },
-            { label: 'Import file…', icon: 'upload', onClick: () => importRef.current?.click() },
+            { label: t('Export Markdown'), icon: 'download', onClick: () => exportAs('md') },
+            { label: t('Export HTML'), icon: 'download', onClick: () => exportAs('html') },
+            { label: t('Export plain text'), icon: 'download', onClick: () => exportAs('txt') },
+            { label: t('Print / Save as PDF'), icon: 'download', onClick: () => exportAs('print') },
+            { label: t('Import file…'), icon: 'upload', onClick: () => importRef.current?.click() },
             '-',
-            { label: 'Copy as Markdown', icon: 'copy', onClick: () => navigator.clipboard.writeText(turndown.turndown(editor.getHTML())).then(() => toast.success('Copied.')) },
-            { label: 'Move to project', icon: 'folder', onClick: () => setMoving(true) },
-            { label: 'Delete', icon: 'trash', danger: true, onClick: remove },
+            { label: t('Copy as Markdown'), icon: 'copy', onClick: () => navigator.clipboard.writeText(turndown.turndown(editor.getHTML())).then(() => toast.success(t('Copied.'))) },
+            { label: t('Move to project'), icon: 'folder', onClick: () => setMoving(true) },
+            { label: t('Delete'), icon: 'trash', danger: true, onClick: remove },
           ]} />
           <input ref={importRef} type="file" hidden accept=".md,.markdown,.txt,.html,.htm" onChange={(e) => {
             if (e.target.files[0]) importFile(e.target.files[0]);
@@ -365,7 +366,7 @@ export default function DocumentEditor() {
       <div className="doc-body">
         <div className="doc-scroll">
           <div className="doc-page">
-            <input className="doc-title" value={title} placeholder="Untitled document" aria-label="Document title" maxLength={200}
+            <input className="doc-title" value={title} placeholder={t('Untitled document')} aria-label={t('Document title')} maxLength={200}
               onChange={(e) => {
                 setTitle(e.target.value);
                 titleRef.current = e.target.value;
@@ -383,20 +384,20 @@ export default function DocumentEditor() {
           </div>
         </div>
         {outlineOpen && (
-          <aside className="doc-outline" aria-label="Outline">
-            <h4>Outline</h4>
-            {outline.length === 0 && <p className="muted small">Headings appear here.</p>}
+          <aside className="doc-outline" aria-label={t('Outline')}>
+            <h4>{t('Outline')}</h4>
+            {outline.length === 0 && <p className="muted small">{t('Headings appear here.')}</p>}
             {outline.map((h, i) => (
               <button key={i} type="button" className={`outline-item lvl-${h.level}`} onClick={() => {
                 editor.chain().focus().setTextSelection(h.pos + 1).run();
                 const dom = editor.view.nodeDOM(h.pos);
                 dom?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-              }}>{h.text || 'Untitled heading'}</button>
+              }}>{h.text || t('Untitled heading')}</button>
             ))}
             <div className="doc-stats">
-              <div><span>Words</span><strong>{counts.words.toLocaleString()}</strong></div>
-              <div><span>Characters</span><strong>{counts.chars.toLocaleString()}</strong></div>
-              <div><span>Reading time</span><strong>{Math.max(1, Math.round(counts.words / 230))} min</strong></div>
+              <div><span>{t('Words')}</span><strong>{counts.words.toLocaleString()}</strong></div>
+              <div><span>{t('Characters')}</span><strong>{counts.chars.toLocaleString()}</strong></div>
+              <div><span>{t('Reading time')}</span><strong>{Math.max(1, Math.round(counts.words / 230))} min</strong></div>
             </div>
           </aside>
         )}
@@ -410,14 +411,14 @@ export default function DocumentEditor() {
           await api.patch(`/api/documents/${id}`, { project_id: pid });
           const d = await api.get(`/api/documents/${id}`);
           setDoc((cur) => ({ ...cur, project_id: d.project_id, project_name: d.project_name }));
-          toast.success(pid ? 'Moved to project.' : 'Removed from project.');
+          toast.success(pid ? t('Moved to project.') : t('Removed from project.'));
         } catch (e) {
           toast.error(e);
         }
       }} />
       <AiResultDialog request={aiRequest} onClose={() => setAiRequest(null)} actions={[
-        { label: 'Insert below', onClick: applyAi('insert') },
-        { label: aiRequest?.range ? 'Replace selection' : 'Replace document', primary: true, onClick: applyAi('replace') },
+        { label: t('Insert below'), onClick: applyAi('insert') },
+        { label: aiRequest?.range ? t('Replace selection') : t('Replace document'), primary: true, onClick: applyAi('replace') },
       ]} />
     </div>
   );

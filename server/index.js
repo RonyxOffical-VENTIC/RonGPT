@@ -22,6 +22,7 @@ import { searchRouter } from './routes/search.js';
 import { adminRouter } from './routes/admin.js';
 import { aiRouter } from './routes/ai.js';
 import { sandboxRouter } from './sandbox.js';
+import { tr, languageMiddleware } from './lib/i18n.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -79,6 +80,7 @@ app.use((req, res, next) => {
 
 app.use('/sandbox', sandboxRouter());
 
+app.use(languageMiddleware);
 app.use('/api', express.json({ limit: '25mb' }));
 app.use('/api', csrf);
 
@@ -88,7 +90,7 @@ app.use('/api/install', installerRouter({ onInstalled: activate }));
 app.use('/api', (req, res, next) => {
   if (!installed) {
     if (req.path === '/bootstrap') return res.json({ installed: false, product: PRODUCT });
-    return next(Object.assign(new HttpError(503, 'RonGPT is not installed yet.'), { code: 'NOT_INSTALLED' }));
+    return next(Object.assign(new HttpError(503, tr('RonGPT is not installed yet.')), { code: 'NOT_INSTALLED' }));
   }
   next();
 });
@@ -110,7 +112,7 @@ app.use('/api/files', requireAuth, filesRouter());
 app.use('/api/search', searchRouter());
 app.use('/api/ai', aiRouter());
 
-app.use('/api', (req, res, next) => next(new HttpError(404, 'Endpoint not found.')));
+app.use('/api', (req, res, next) => next(new HttpError(404, tr('Endpoint not found.'))));
 
 // ---- Web client ----
 if (fs.existsSync(path.join(CLIENT_DIST, 'index.html'))) {
@@ -126,14 +128,14 @@ if (fs.existsSync(path.join(CLIENT_DIST, 'index.html'))) {
 // ---- Errors ----
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  if (err.type === 'entity.too.large') err = new HttpError(413, 'The request is too large.');
-  if (err.type === 'entity.parse.failed') err = new HttpError(400, 'Malformed JSON body.');
+  if (err.type === 'entity.too.large') err = new HttpError(413, tr('The request is too large.'));
+  if (err.type === 'entity.parse.failed') err = new HttpError(400, tr('Malformed JSON body.'));
   const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
   if (status >= 500) systemLog('error', err.message, { path: req.path, stack: err.stack?.split('\n').slice(0, 5).join(' | ') });
   if (res.headersSent) return res.end();
   const expose = status < 500 || process.env.NODE_ENV !== 'production';
   res.status(status).json({
-    error: expose ? err.message : 'An unexpected error occurred. The details were written to the server log.',
+    error: expose ? err.message : tr('An unexpected error occurred. The details were written to the server log.'),
     code: err.code || null,
     details: err.details || null,
   });

@@ -8,7 +8,7 @@ import { Icon } from './components/icons.jsx';
 import Installer from './pages/Installer.jsx';
 import { Login, Register, ForgotPassword, ResetPassword } from './pages/Auth.jsx';
 import ChatPage from './pages/Chat.jsx';
-
+import { t, useLanguage } from './i18n/index.js';
 const Documents = lazy(() => import('./pages/Documents.jsx'));
 const DocumentEditor = lazy(() => import('./pages/DocumentEditor.jsx'));
 const Tables = lazy(() => import('./pages/Tables.jsx'));
@@ -37,7 +37,7 @@ function RequirePerm({ perm, children }) {
     return (
       <div className="page"><div className="page-inner narrow">
         <div className="empty-state"><div className="empty-icon"><Icon name="lock" size={22} /></div>
-          <h3>Access restricted</h3><p>Your role does not include access to this area. Contact an administrator.</p></div>
+          <h3>{t('Access restricted')}</h3><p>{t('Your role does not include access to this area. Contact an administrator.')}</p></div>
       </div></div>
     );
   }
@@ -84,9 +84,9 @@ function Shell() {
       {mobileOpen && <div className="sidebar-scrim" onClick={() => setMobileOpen(false)} />}
       <main className="main">
         <div className="mobile-bar">
-          <button type="button" className="icon-btn" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Icon name="menu" size={18} /></button>
+          <button type="button" className="icon-btn" aria-label={t('Open navigation')} onClick={() => setMobileOpen(true)}><Icon name="menu" size={18} /></button>
           <span className="brand-word">RonGPT</span>
-          <button type="button" className="icon-btn" aria-label="New chat" onClick={() => navigate('/')}><Icon name="plus" size={18} /></button>
+          <button type="button" className="icon-btn" aria-label={t('New chat')} onClick={() => navigate('/')}><Icon name="plus" size={18} /></button>
         </div>
         <ErrorBoundary resetKey={location.pathname}>
         <Suspense fallback={<div className="page-loading"><Spinner /></div>}>
@@ -122,8 +122,8 @@ function NotFound() {
   const navigate = useNavigate();
   return (
     <div className="page"><div className="page-inner narrow">
-      <div className="empty-state"><h3>Page not found</h3><p>The page you are looking for does not exist or was moved.</p>
-        <Button onClick={() => navigate('/')}>Go to chat</Button></div>
+      <div className="empty-state"><h3>{t('Page not found')}</h3><p>{t('The page you are looking for does not exist or was moved.')}</p>
+        <Button onClick={() => navigate('/')}>{t('Go to chat')}</Button></div>
     </div></div>
   );
 }
@@ -134,8 +134,8 @@ function Root() {
     return (
       <div className="fullscreen-center">
         <div className="brand-word brand-lg">RonGPT</div>
-        <p className="muted">The server could not be reached: {bootError.message}</p>
-        <Button onClick={reload} icon="refresh">Retry</Button>
+        <p className="muted">{t('The server could not be reached:')} {bootError.message}</p>
+        <Button onClick={reload} icon="refresh">{t('Retry')}</Button>
       </div>
     );
   }
@@ -153,8 +153,10 @@ function Root() {
 }
 
 export default function App() {
+  // Re-mount on language change so every string is rendered again.
+  const lang = useLanguage();
   return (
-    <ToastProvider>
+    <ToastProvider key={lang}>
       <DialogProvider>
         <AppProvider>
           <Root />

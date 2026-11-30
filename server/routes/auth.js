@@ -7,6 +7,7 @@ import { createSession, destroySession, rateLimit, requireAuth } from '../middle
 import { getAppSettings, getUserSettings, updateUserSettings } from '../lib/settings.js';
 import { audit } from '../lib/log.js';
 import { PRODUCT } from '../config.js';
+import { tr } from '../lib/i18n.js';
 
 // A constant hash used to keep login timing similar for unknown emails.
 let dummyHash = null;
@@ -26,9 +27,9 @@ export function authRouter() {
     const ok = await verifyPassword(input.password, user?.password_hash || dummyHash);
     if (!user || !ok) {
       await audit(req, 'auth.login_failed', { level: 'warn', details: { email: input.email }, userId: user?.id });
-      throw unauthorized('The email or password is incorrect.');
+      throw unauthorized(tr('The email or password is incorrect.'));
     }
-    if (user.status !== 'active') throw forbidden('This account has been disabled. Contact your administrator.');
+    if (user.status !== 'active') throw forbidden(tr('This account has been disabled. Contact your administrator.'));
     await createSession(req, res, user, Boolean(input.remember));
     await db().run('UPDATE users SET last_login_at = ? WHERE id = ?', [Date.now(), user.id]);
     await audit(req, 'auth.login', { userId: user.id });
@@ -43,7 +44,7 @@ export function authRouter() {
 
   r.post('/register', limiter, ah(async (req, res) => {
     const settings = await getAppSettings();
-    if (!settings.registration_enabled) throw forbidden('Registration is disabled. Ask an administrator for an account.');
+    if (!settings.registration_enabled) throw forbidden(tr('Registration is disabled. Ask an administrator for an account.'));
     const input = validate(req.body, {
       name: v.string({ required: true, max: 100, label: 'Name' }),
       email: v.email(),
@@ -51,7 +52,7 @@ export function authRouter() {
     });
     assertPassword(input.password, settings.password_min_length);
     const exists = await db().get('SELECT id FROM users WHERE email = ?', [input.email]);
-    if (exists) throw badRequest('An account with this email already exists.');
+    if (exists) throw badRequest(tr('An account with this email already exists.'));
     const ts = Date.now();
     const user = {
       id: uuid(), email: input.email, name: input.name, role_id: settings.default_role || 'member',
@@ -74,13 +75,13 @@ export function authRouter() {
     res.json({
       ok: true,
       delivery: 'none',
-      message: 'Email delivery is not configured on this installation. Your administrator has been notified in the audit log and can issue a reset link.',
+      message: tr('Email delivery is not configured on this installation. Your administrator has been notified in the audit log and can issue a reset link.'),
     });
   }));
 
   r.get('/password/reset/:token', ah(async (req, res) => {
     const row = await db().get('SELECT * FROM password_resets WHERE id = ?', [sha256(req.params.token)]);
-    if (!row || row.used_at || row.expires_at < Date.now()) throw notFound('This reset link is invalid or has expired.');
+    if (!row || row.used_at || row.expires_at < Date.now()) throw notFound(tr('This reset link is invalid or has expired.'));
     const user = await db().get('SELECT email FROM users WHERE id = ?', [row.user_id]);
     const settings = await getAppSettings();
     res.json({ ok: true, email: user?.email, minLength: settings.password_min_length });
@@ -94,7 +95,7 @@ export function authRouter() {
     const settings = await getAppSettings();
     assertPassword(input.password, settings.password_min_length);
     const row = await db().get('SELECT * FROM password_resets WHERE id = ?', [sha256(input.token)]);
-    if (!row || row.used_at || row.expires_at < Date.now()) throw badRequest('This reset link is invalid or has expired.');
+    if (!row || row.used_at || row.expires_at < Date.now()) throw badRequest(tr('This reset link is invalid or has expired.'));
     const ts = Date.now();
     await db().transaction(async (tx) => {
       await tx.run('UPDATE users SET password_hash = ?, password_changed_at = ?, updated_at = ? WHERE id = ?',
@@ -146,7 +147,7 @@ export function accountRouter() {
       email: v.email(),
     });
     const clash = await db().get('SELECT id FROM users WHERE email = ? AND id <> ?', [input.email, req.user.id]);
-    if (clash) throw badRequest('This email is already used by another account.');
+    if (clash) throw badRequest(tr('This email is already used by another account.'));
     await db().run('UPDATE users SET name = ?, email = ?, updated_at = ? WHERE id = ?', [input.name, input.email, Date.now(), req.user.id]);
     await audit(req, 'account.profile_updated');
     res.json({ ok: true });
@@ -160,7 +161,7 @@ export function accountRouter() {
     });
     const settings = await getAppSettings();
     const user = await db().get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
-    if (!(await verifyPassword(input.current, user.password_hash))) throw badRequest('Current password is incorrect.');
+    if (!(await verifyPassword(input.current, user.password_hash))) throw badRequest(tr('Current password is incorrect.'));
     assertPassword(input.password, settings.password_min_length);
     const ts = Date.now();
     await db().run('UPDATE users SET password_hash = ?, password_changed_at = ?, updated_at = ? WHERE id = ?',
@@ -181,7 +182,7 @@ export function accountRouter() {
   r.delete('/sessions/:id', ah(async (req, res) => {
     const rows = await db().all('SELECT id FROM sessions WHERE user_id = ?', [req.user.id]);
     const target = rows.find((s) => s.id.startsWith(req.params.id) && req.params.id.length >= 16);
-    if (!target) throw notFound('Session not found.');
+    if (!target) throw notFound(tr('Session not found.'));
     await db().run('DELETE FROM sessions WHERE id = ?', [target.id]);
     res.json({ ok: true });
   }));
@@ -229,10 +230,10 @@ export function accountRouter() {
   r.delete('/', ah(async (req, res) => {
     const { password } = validate(req.body, { password: v.string({ required: true, trim: false, label: 'Password' }) });
     const user = await db().get('SELECT password_hash, role_id FROM users WHERE id = ?', [req.user.id]);
-    if (!(await verifyPassword(password, user.password_hash))) throw badRequest('Password is incorrect.');
+    if (!(await verifyPassword(password, user.password_hash))) throw badRequest(tr('Password is incorrect.'));
     if (user.role_id === 'admin') {
       const admins = await db().get("SELECT COUNT(*) AS n FROM users WHERE role_id = 'admin' AND status = 'active'");
-      if (Number(admins.n) <= 1) throw badRequest('You are the only administrator. Assign another administrator first.');
+      if (Number(admins.n) <= 1) throw badRequest(tr('You are the only administrator. Assign another administrator first.'));
     }
     await audit(req, 'account.deleted', { details: { email: req.user.email } });
     const { deleteUserData } = await import('../lib/userdata.js');

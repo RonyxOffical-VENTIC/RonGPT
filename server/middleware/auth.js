@@ -4,6 +4,7 @@ import { db, hasDb } from '../db/index.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { unauthorized, forbidden, HttpError } from '../lib/http.js';
 import { getAppSettings } from '../lib/settings.js';
+import { tr } from '../lib/i18n.js';
 
 export const SESSION_COOKIE = 'rongpt_session';
 export const CSRF_COOKIE = 'rongpt_csrf';
@@ -58,7 +59,7 @@ export function csrf(req, res, next) {
   const a = Buffer.from(String(header || ''));
   const b = Buffer.from(String(req.cookies[CSRF_COOKIE] || ''));
   if (!header || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return next(new HttpError(403, 'Security token missing or invalid. Reload the page and try again.'));
+    return next(new HttpError(403, tr('Security token missing or invalid. Reload the page and try again.')));
   }
   next();
 }
@@ -160,7 +161,7 @@ export function rateLimit({ windowMs, max, key = (req) => req.ip }) {
     buckets.set(k, b);
     if (b.count > max) {
       res.setHeader('Retry-After', Math.ceil((b.reset - ts) / 1000));
-      return next(new HttpError(429, 'Too many attempts. Please wait a moment and try again.'));
+      return next(new HttpError(429, tr('Too many attempts. Please wait a moment and try again.')));
     }
     next();
   };

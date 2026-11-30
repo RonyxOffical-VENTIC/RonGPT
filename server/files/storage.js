@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { storageDir } from '../config.js';
+import { tr } from '../lib/i18n.js';
 
 export const CATEGORIES = {
   pdf: 'document', docx: 'document', doc: 'document', odt: 'document', rtf: 'document',
@@ -66,23 +67,23 @@ const MAX_TEXT = 400_000;
 export function extractText(filePath, ext) {
   if (TEXT_PARSABLE.has(ext)) {
     const buf = fs.readFileSync(filePath);
-    if (buf.includes(0)) return { status: 'failed', message: 'File appears to be binary, not text.', text: null };
+    if (buf.includes(0)) return { status: 'failed', message: tr('File appears to be binary, not text.'), text: null };
     const text = buf.toString('utf8');
     return {
       status: 'parsed',
-      message: text.length > MAX_TEXT ? `Text truncated to ${MAX_TEXT.toLocaleString()} characters.` : null,
+      message: text.length > MAX_TEXT ? tr('Text truncated to {max} characters.', { max: MAX_TEXT.toLocaleString() }) : null,
       text: text.slice(0, MAX_TEXT),
     };
   }
   if (INLINE_IMAGE_TYPES[ext]) {
-    return { status: 'not_applicable', message: 'Images are passed directly to models with vision capability.', text: null };
+    return { status: 'not_applicable', message: tr('Images are passed directly to models with vision capability.'), text: null };
   }
   const parserHint = {
-    pdf: 'PDF text extraction requires a PDF parser module, which is not installed.',
-    docx: 'DOCX text extraction requires a Word parser module, which is not installed.',
-    xlsx: 'XLSX extraction requires a spreadsheet parser module, which is not installed. Export as CSV to analyze.',
+    pdf: tr('PDF text extraction requires a PDF parser module, which is not installed.'),
+    docx: tr('DOCX text extraction requires a Word parser module, which is not installed.'),
+    xlsx: tr('XLSX extraction requires a spreadsheet parser module, which is not installed. Export as CSV to analyze.'),
   }[ext];
-  return { status: 'unsupported', message: parserHint || 'No text parser is available for this file type.', text: null };
+  return { status: 'unsupported', message: parserHint || tr('No text parser is available for this file type.'), text: null };
 }
 
 export function directorySize(dir) {

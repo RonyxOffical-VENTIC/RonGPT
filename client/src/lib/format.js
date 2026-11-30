@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.js';
+
 let locale;
 // Set from the user's language preference (or the workspace default).
 export function setLocale(lang) {
@@ -20,13 +22,13 @@ export function relativeTime(ts) {
   if (!ts) return '';
   const diff = Date.now() - ts;
   const s = Math.round(diff / 1000);
-  if (s < 45) return 'just now';
+  if (s < 45) return t('just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return t('{n} min ago', { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
+  if (h < 24) return t('{n} h ago', { n: h });
   const d = Math.round(h / 24);
-  if (d < 7) return `${d} d ago`;
+  if (d < 7) return t('{n} d ago', { n: d });
   return new Date(ts).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: d > 300 ? 'numeric' : undefined });
 }
 
@@ -40,11 +42,11 @@ export function groupByDate(items, key = 'updated_at') {
   startOfDay.setHours(0, 0, 0, 0);
   const today = startOfDay.getTime();
   const groups = [
-    ['Today', (t) => t >= today],
-    ['Yesterday', (t) => t >= today - 864e5],
-    ['Previous 7 days', (t) => t >= today - 7 * 864e5],
-    ['Previous 30 days', (t) => t >= today - 30 * 864e5],
-    ['Older', () => true],
+    [t('Today'), (ts) => ts >= today],
+    [t('Yesterday'), (ts) => ts >= today - 864e5],
+    [t('Previous 7 days'), (ts) => ts >= today - 7 * 864e5],
+    [t('Previous 30 days'), (ts) => ts >= today - 30 * 864e5],
+    [t('Older'), () => true],
   ];
   const out = new Map();
   for (const item of items) {

@@ -2,7 +2,7 @@
 import { Component, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.jsx';
-
+import { t } from '../i18n/index.js';
 export function cx(...c) {
   return c.filter(Boolean).join(' ');
 }
@@ -27,7 +27,7 @@ export function IconButton({ icon, label, size = 16, active, className, ...rest 
 }
 
 export function Spinner({ size = 16 }) {
-  return <span className="spinner" style={{ width: size, height: size }} role="status" aria-label="Loading" />;
+  return <span className="spinner" style={{ width: size, height: size }} role="status" aria-label={t('Loading')} />;
 }
 
 export function Field({ label, hint, error, children, htmlFor, className }) {
@@ -140,9 +140,9 @@ export function ErrorState({ error, onRetry }) {
   return (
     <div className="empty-state is-error" role="alert">
       <div className="empty-icon"><Icon name="alert" size={22} /></div>
-      <h3>Something went wrong</h3>
+      <h3>{t('Something went wrong')}</h3>
       <p>{error?.message || String(error)}</p>
-      {onRetry && <Button onClick={onRetry} icon="refresh">Try again</Button>}
+      {onRetry && <Button onClick={onRetry} icon="refresh">{t('Try again')}</Button>}
     </div>
   );
 }
@@ -206,7 +206,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', des
               <h2>{title}</h2>
               {description && <p className="modal-desc">{description}</p>}
             </div>
-            {onClose && <IconButton icon="close" label="Close" onClick={onClose} />}
+            {onClose && <IconButton icon="close" label={t('Close')} onClick={onClose} />}
           </div>
         )}
         <div className="modal-body">{children}</div>
@@ -238,11 +238,11 @@ export function DialogProvider({ children }) {
       <Modal open={Boolean(state)} onClose={() => close(state?.kind === 'prompt' ? null : false)} title={state?.title} size="sm"
         footer={(
           <>
-            <Button variant="ghost" onClick={() => close(state?.kind === 'prompt' ? null : false)}>{state?.cancelLabel || 'Cancel'}</Button>
+            <Button variant="ghost" onClick={() => close(state?.kind === 'prompt' ? null : false)}>{state?.cancelLabel || t('Cancel')}</Button>
             <Button variant={state?.danger ? 'danger' : 'primary'} data-autofocus={state?.kind === 'confirm' ? true : undefined}
               disabled={state?.kind === 'prompt' && state?.required !== false && !value.trim()}
               onClick={() => close(state?.kind === 'prompt' ? value : true)}>
-              {state?.confirmLabel || (state?.kind === 'prompt' ? 'Save' : 'Confirm')}
+              {state?.confirmLabel || (state?.kind === 'prompt' ? t('Save') : t('Confirm'))}
             </Button>
           </>
         )}>
@@ -300,18 +300,18 @@ export function ToastProvider({ children }) {
       {children}
       {createPortal(
         <div className="toasts" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={cx('toast', `toast-${t.tone}`)}>
-              {t.tone === 'success' && <Icon name="check" size={15} />}
-              {t.tone === 'error' && <Icon name="alert" size={15} />}
-              <span className="toast-msg">{t.message}</span>
-              {t.action && (
+          {toasts.map((item) => (
+            <div key={item.id} className={cx('toast', `toast-${item.tone}`)}>
+              {item.tone === 'success' && <Icon name="check" size={15} />}
+              {item.tone === 'error' && <Icon name="alert" size={15} />}
+              <span className="toast-msg">{item.message}</span>
+              {item.action && (
                 <button type="button" className="toast-action" onClick={() => {
-                  t.action.onClick();
-                  dismiss(t.id);
-                }}>{t.action.label}</button>
+                  item.action.onClick();
+                  dismiss(item.id);
+                }}>{item.action.label}</button>
               )}
-              <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="close" size={13} /></button>
+              <button type="button" className="toast-close" aria-label={t('Dismiss')} onClick={() => dismiss(item.id)}><Icon name="close" size={13} /></button>
             </div>
           ))}
         </div>,
@@ -436,7 +436,8 @@ export function PageHeader({ title, description, actions, back }) {
   );
 }
 
-export function CopyButton({ text, label = 'Copy', small }) {
+export function CopyButton({ text, label: labelProp, small }) {
+  const label = labelProp || t('Copy');
   const [done, setDone] = useState(false);
   const toast = useToast();
   return (
@@ -447,11 +448,11 @@ export function CopyButton({ text, label = 'Copy', small }) {
           setDone(true);
           setTimeout(() => setDone(false), 1500);
         } catch {
-          toast.error('Clipboard access was denied by the browser.');
+          toast.error(t('Clipboard access was denied by the browser.'));
         }
       }}>
       <Icon name={done ? 'check' : 'copy'} size={14} />
-      {!small && <span>{done ? 'Copied' : label}</span>}
+      {!small && <span>{done ? t('Copied') : label}</span>}
     </button>
   );
 }
@@ -465,13 +466,14 @@ export function useDebounced(value, delay = 250) {
   return v;
 }
 
-export function SearchInput({ value, onChange, placeholder = 'Search', autoFocus, inputRef }) {
+export function SearchInput({ value, onChange, placeholder: placeholderProp, autoFocus, inputRef }) {
+  const placeholder = placeholderProp || t('Search');
   return (
     <div className="search-input">
       <Icon name="search" size={15} />
       <input ref={inputRef} type="search" value={value} placeholder={placeholder} autoFocus={autoFocus}
         onChange={(e) => onChange(e.target.value)} aria-label={placeholder} />
-      {value && <button type="button" aria-label="Clear search" onClick={() => onChange('')}><Icon name="close" size={13} /></button>}
+      {value && <button type="button" aria-label={t('Clear search')} onClick={() => onChange('')}><Icon name="close" size={13} /></button>}
     </div>
   );
 }
@@ -495,7 +497,7 @@ export class ErrorBoundary extends Component {
     if (this.state.error) {
       return (
         <div className="page"><div className="page-inner narrow">
-          <ErrorState error={new Error(`This page failed to render: ${this.state.error.message}`)} onRetry={() => this.setState({ error: null })} />
+          <ErrorState error={new Error(t('This page failed to render: {error}', { error: this.state.error.message }))} onRetry={() => this.setState({ error: null })} />
         </div></div>
       );
     }

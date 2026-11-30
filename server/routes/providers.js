@@ -8,6 +8,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { audit } from '../lib/log.js';
 import { getAdapter, listProviderTypes, CAPABILITIES, hydrateProvider } from '../ai/registry.js';
 import { streamCompletion } from '../ai/registry.js';
+import { tr } from '../lib/i18n.js';
 
 const CAP_KEYS = CAPABILITIES.map((c) => c.key);
 
@@ -45,12 +46,12 @@ function parseHeaders(input) {
     try {
       obj = JSON.parse(input);
     } catch {
-      throw badRequest('Custom headers must be a JSON object.');
+      throw badRequest(tr('Custom headers must be a JSON object.'));
     }
   }
-  if (typeof obj !== 'object' || Array.isArray(obj)) throw badRequest('Custom headers must be a JSON object.');
+  if (typeof obj !== 'object' || Array.isArray(obj)) throw badRequest(tr('Custom headers must be a JSON object.'));
   for (const [k, val] of Object.entries(obj)) {
-    if (!/^[A-Za-z0-9-]{1,100}$/.test(k) || typeof val !== 'string') throw badRequest(`Invalid header: ${k}`);
+    if (!/^[A-Za-z0-9-]{1,100}$/.test(k) || typeof val !== 'string') throw badRequest(tr('Invalid header: {k}', { k }));
   }
   return obj;
 }
@@ -72,7 +73,7 @@ function cleanConfig(adapter, config) {
     const raw = config?.[f.key];
     if (raw === undefined || raw === '') continue;
     out[f.key] = f.type === 'number' ? Number(raw) : String(raw).slice(0, 500);
-    if (f.type === 'number' && !Number.isFinite(out[f.key])) throw badRequest(`${f.label} must be a number.`);
+    if (f.type === 'number' && !Number.isFinite(out[f.key])) throw badRequest(tr('{label} must be a number.', { label: f.label }));
   }
   return out;
 }
@@ -112,10 +113,10 @@ export function providersAdminRouter() {
   r.post('/', ah(async (req, res) => {
     const input = validate(req.body, providerSchema);
     const adapter = getAdapter(input.type);
-    if (!adapter) throw badRequest('Unknown provider type.');
+    if (!adapter) throw badRequest(tr('Unknown provider type.'));
     for (const f of adapter.fields) {
       const val = f.key === 'api_key' ? input.api_key : input[f.key];
-      if (f.required && !val) throw badRequest(`${f.label} is required for this provider type.`);
+      if (f.required && !val) throw badRequest(tr('{label} is required for this provider type.', { label: f.label }));
     }
     const ts = Date.now();
     const id = uuid();
@@ -133,7 +134,7 @@ export function providersAdminRouter() {
 
   r.patch('/:id', ah(async (req, res) => {
     const row = await db().get('SELECT * FROM ai_providers WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Provider not found.');
+    if (!row) throw notFound(tr('Provider not found.'));
     const input = validate({ name: row.name, type: row.type, ...req.body }, providerSchema);
     const adapter = getAdapter(row.type);
     const sets = ['name = ?', 'base_url = ?', 'updated_at = ?', "status = 'untested'"];
@@ -161,7 +162,7 @@ export function providersAdminRouter() {
 
   r.post('/:id/default', ah(async (req, res) => {
     const row = await db().get('SELECT id FROM ai_providers WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Provider not found.');
+    if (!row) throw notFound(tr('Provider not found.'));
     await db().transaction(async (tx) => {
       await tx.run('UPDATE ai_providers SET is_default = 0');
       await tx.run('UPDATE ai_providers SET is_default = 1 WHERE id = ?', [row.id]);
@@ -171,7 +172,7 @@ export function providersAdminRouter() {
 
   r.delete('/:id', ah(async (req, res) => {
     const row = await db().get('SELECT id, name FROM ai_providers WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Provider not found.');
+    if (!row) throw notFound(tr('Provider not found.'));
     await db().run('DELETE FROM ai_models WHERE provider_id = ?', [row.id]);
     await db().run('DELETE FROM ai_providers WHERE id = ?', [row.id]);
     await audit(req, 'provider.deleted', { targetType: 'provider', targetId: row.id, details: { name: row.name } });
@@ -181,7 +182,7 @@ export function providersAdminRouter() {
   // Performs a real request against the provider's model listing endpoint.
   r.post('/:id/test', ah(async (req, res) => {
     const row = await db().get('SELECT * FROM ai_providers WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Provider not found.');
+    if (!row) throw notFound(tr('Provider not found.'));
     const adapter = getAdapter(row.type);
     const ts = Date.now();
     try {
@@ -189,7 +190,7 @@ export function providersAdminRouter() {
       await db().run("UPDATE ai_providers SET status = 'connected', status_message = ?, last_tested_at = ? WHERE id = ?", [result.message, ts, row.id]);
       res.json({ ok: true, message: result.message, discovered: result.discovered || [] });
     } catch (err) {
-      const msg = err.name === 'TimeoutError' ? 'Connection timed out.' : err.message;
+      const msg = err.name === 'TimeoutError' ? tr('Connection timed out.') : err.message;
       await db().run("UPDATE ai_providers SET status = 'error', status_message = ?, last_tested_at = ? WHERE id = ?", [msg, ts, row.id]);
       res.json({ ok: false, message: msg });
     }
@@ -211,7 +212,7 @@ export function providersAdminRouter() {
   function modelConfig(input) {
     if (input.temperature === undefined || input.temperature === '' || input.temperature === null) return {};
     const t = Number(input.temperature);
-    if (!Number.isFinite(t) || t < 0 || t > 2) throw badRequest('Temperature must be between 0 and 2.');
+    if (!Number.isFinite(t) || t < 0 || t > 2) throw badRequest(tr('Temperature must be between 0 and 2.'));
     return { temperature: t };
   }
 
@@ -226,7 +227,7 @@ export function providersAdminRouter() {
   r.post('/models', ah(async (req, res) => {
     const input = validate(req.body, modelSchema);
     const provider = await db().get('SELECT id FROM ai_providers WHERE id = ?', [input.provider_id]);
-    if (!provider) throw badRequest('Provider not found.');
+    if (!provider) throw badRequest(tr('Provider not found.'));
     const ts = Date.now();
     const id = uuid();
     const max = await db().get('SELECT MAX(sort_order) AS m FROM ai_models');
@@ -244,7 +245,7 @@ export function providersAdminRouter() {
 
   r.patch('/models/:id', ah(async (req, res) => {
     const row = await db().get('SELECT * FROM ai_models WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Model not found.');
+    if (!row) throw notFound(tr('Model not found.'));
     const input = validate({ provider_id: row.provider_id, name: row.name, model_identifier: row.model_identifier, ...req.body }, modelSchema);
     await db().run(
       `UPDATE ai_models SET provider_id = ?, name = ?, model_identifier = ?, endpoint = ?, context_window = ?, max_output_tokens = ?,
@@ -260,7 +261,7 @@ export function providersAdminRouter() {
 
   r.post('/models/:id/default', ah(async (req, res) => {
     const row = await db().get('SELECT id FROM ai_models WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Model not found.');
+    if (!row) throw notFound(tr('Model not found.'));
     await db().transaction(async (tx) => {
       await tx.run('UPDATE ai_models SET is_default = 0');
       await tx.run('UPDATE ai_models SET is_default = 1 WHERE id = ?', [row.id]);
@@ -278,7 +279,7 @@ export function providersAdminRouter() {
 
   r.delete('/models/:id', ah(async (req, res) => {
     const row = await db().get('SELECT id, name FROM ai_models WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Model not found.');
+    if (!row) throw notFound(tr('Model not found.'));
     await db().run('DELETE FROM ai_models WHERE id = ?', [row.id]);
     await audit(req, 'model.deleted', { targetType: 'model', targetId: row.id, details: { name: row.name } });
     res.json({ ok: true });
@@ -287,7 +288,7 @@ export function providersAdminRouter() {
   // Sends a minimal real prompt to the model and reports the actual outcome.
   r.post('/models/:id/test', ah(async (req, res) => {
     const row = await db().get('SELECT * FROM ai_models WHERE id = ?', [req.params.id]);
-    if (!row) throw notFound('Model not found.');
+    if (!row) throw notFound(tr('Model not found.'));
     const providerRow = await db().get('SELECT * FROM ai_providers WHERE id = ?', [row.provider_id]);
     const adapter = getAdapter(providerRow.type);
     const started = Date.now();
@@ -300,11 +301,11 @@ export function providersAdminRouter() {
       for await (const evt of streamCompletion({
         resolved, messages: [{ role: 'user', content: 'Reply with the single word: ready' }], maxTokens: 16,
       })) if (evt.type === 'text') text += evt.text;
-      const msg = `Responded in ${Date.now() - started} ms: "${text.trim().slice(0, 80)}"`;
+      const msg = tr('Responded in {ms} ms: "{text}"', { ms: Date.now() - started, text: text.trim().slice(0, 80) });
       await db().run("UPDATE ai_models SET status = 'ok', status_message = ?, last_tested_at = ? WHERE id = ?", [msg, Date.now(), row.id]);
       res.json({ ok: true, message: msg });
     } catch (err) {
-      const msg = err.name === 'TimeoutError' ? 'Request timed out.' : err.message;
+      const msg = err.name === 'TimeoutError' ? tr('Request timed out.') : err.message;
       await db().run("UPDATE ai_models SET status = 'error', status_message = ?, last_tested_at = ? WHERE id = ?", [msg, Date.now(), row.id]);
       res.json({ ok: false, message: msg });
     }
