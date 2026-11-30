@@ -1530,6 +1530,7 @@ export const DE = {
   'Your role cannot use code workspaces.': 'Deine Rolle kann keine Code-Workspaces nutzen.',
   'Workspace not found.': 'Workspace nicht gefunden.',
   'This reply is not waiting for approval.': 'Diese Antwort wartet nicht auf eine Freigabe.',
+  'This reply is already being continued.': 'Diese Antwort wird bereits fortgesetzt.',
   'Answer every approval request before continuing.': 'Beantworte jede Freigabeanfrage, bevor es weitergeht.',
   'Only the latest reply can be continued.': 'Nur die neueste Antwort kann fortgesetzt werden.',
   'The terminal is disabled. An administrator can enable it under Admin → Agent & tools.': 'Das Terminal ist deaktiviert. Ein Administrator kann es unter Admin → Agent & Werkzeuge aktivieren.',

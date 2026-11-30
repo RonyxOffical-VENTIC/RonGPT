@@ -139,6 +139,21 @@ export function htmlToText(html) {
   return { title: title ? htmlToText(title).text : null, text: s };
 }
 
+// Fetched text must not be able to end (or fake) the wrapper that marks it
+// as untrusted, so every variant of the tag inside it is defused.
+const WRAPPER_TAG = /<(\s*\/?\s*)(untrusted_web_content)/gi;
+const defuse = (s) => String(s).replace(WRAPPER_TAG, '&lt;$1$2');
+
+export function wrapUntrusted({ url, status, title, text, truncated = false }) {
+  const body = text.slice(0, 60_000);
+  const safeTitle = title ? defuse(title).replace(/"/g, "'").replace(/[<>]/g, ' ').slice(0, 200) : '';
+  return [
+    `<untrusted_web_content url="${String(url).replace(/["<>]/g, encodeURIComponent)}" status="${Number(status) || 0}"${safeTitle ? ` title="${safeTitle}"` : ''}>`,
+    defuse(body) + (text.length > body.length || truncated ? `\n[${tr('content truncated')}]` : ''),
+    '</untrusted_web_content>',
+  ].join('\n');
+}
+
 registerTool({
   name: 'web_fetch',
   label: 'Fetch web page',
@@ -151,11 +166,6 @@ registerTool({
     const raw = r.body.toString('utf8');
     const isHtml = /html|xml/i.test(r.contentType) || /^\s*<(!doctype|html)/i.test(raw);
     const { title, text } = isHtml ? htmlToText(raw) : { title: null, text: raw };
-    const body = text.slice(0, 60_000);
-    return [
-      `<untrusted_web_content url="${r.url}" status="${r.status}"${title ? ` title="${title.replace(/"/g, "'").slice(0, 200)}"` : ''}>`,
-      body + (text.length > body.length || r.truncated ? `\n[${tr('content truncated')}]` : ''),
-      '</untrusted_web_content>',
-    ].join('\n');
+    return wrapUntrusted({ url: r.url, status: r.status, title, text, truncated: r.truncated });
   },
 });

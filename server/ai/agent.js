@@ -88,9 +88,12 @@ export async function runAgentLoop({
   let usage = null;
   let pending = false;
   let limitReached = false;
-  let toolCount = 0;
-  const used = new Set();
-  let round = 0;
+  // A resumed turn continues the same budget: earlier steps and tool calls
+  // count, so agent_max_steps limits the whole turn and the run reports totals.
+  const earlier = steps.flatMap((s) => s.calls || []);
+  let toolCount = earlier.length;
+  const used = new Set(earlier.map((c) => c.name));
+  let round = steps.length;
 
   while (true) {
     if (signal.aborted) break;

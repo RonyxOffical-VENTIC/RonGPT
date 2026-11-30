@@ -1,7 +1,7 @@
 // Conversations, messages and streaming chat.
 import { Router } from 'express';
 import { db } from '../db/index.js';
-import { ah, badRequest, notFound, parseJson } from '../lib/http.js';
+import { ah, badRequest, conflict, notFound, parseJson } from '../lib/http.js';
 import { validate, v } from '../lib/validate.js';
 import { uuid } from '../lib/crypto.js';
 import { requirePermission } from '../middleware/auth.js';
@@ -354,6 +354,7 @@ export function conversationsRouter() {
   r.post('/:id/messages/:mid/continue', ah(async (req, res) => {
     const c = await ownConversation(req, req.params.id);
     const msg = await db().get('SELECT * FROM messages WHERE id = ? AND conversation_id = ?', [req.params.mid, c.id]);
+    if (msg?.role === 'assistant' && msg.status === 'streaming') throw conflict(tr('This reply is already being continued.'));
     if (!msg || msg.role !== 'assistant' || msg.status !== 'awaiting_approval') throw badRequest(tr('This reply is not waiting for approval.'));
     const steps = parseJson(msg.tool_calls, []);
     if (steps.some((st) => (st.calls || []).some((call) => call.status === 'awaiting_approval'))) {
@@ -363,7 +364,15 @@ export function conversationsRouter() {
     if (Number(last?.m) !== msg.seq) throw badRequest(tr('Only the latest reply can be continued.'));
     const us = await getUserSettings(req.user.id);
     const resolved = await resolveModel(msg.model_id || c.model_id, us.default_model_id);
-    await streamAssistant(req, res, c, resolved, { userSeq: msg.seq - 1, resume: msg });
+    // Claim the message atomically: only one request may move it out of
+    // awaiting_approval, so a concurrent second continue cannot run the turn twice.
+    const claim = await db().run(
+      "UPDATE messages SET status = 'streaming', error = NULL, updated_at = ? WHERE id = ? AND status = 'awaiting_approval'",
+      [Date.now(), msg.id],
+    );
+    if (claim.changes !== 1) throw conflict(tr('This reply is already being continued.'));
+    const claimed = await db().get('SELECT * FROM messages WHERE id = ?', [msg.id]);
+    await streamAssistant(req, res, c, resolved, { userSeq: msg.seq - 1, resume: claimed });
   }));
 
   r.post('/:id/messages/:mid/feedback', ah(async (req, res) => {

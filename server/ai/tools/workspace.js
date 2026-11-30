@@ -54,11 +54,28 @@ export function relPath(root, abs) {
   return path.relative(fs.realpathSync(root), abs).split(path.sep).join('/') || '.';
 }
 
-// Writing into .git could plant hooks that git would later execute.
+// True for a path segment that can name a .git directory. Windows ignores
+// case and trailing dots/spaces (".GIT", ".git.", ".git "), accepts NTFS
+// stream suffixes (".git::$INDEX_ALLOCATION") and 8.3 short names ("GIT~1").
+export function isGitSegment(seg) {
+  const s = String(seg).split(':')[0].replace(/[. ]+$/, '').toLowerCase();
+  return s === '.git' || /^git~\d+$/.test(s);
+}
+
+// Writing into .git could plant hooks or config (core.fsmonitor, filters)
+// that git would later execute. Checked on the requested path and on the
+// canonical on-disk path of its deepest existing ancestor, so aliases that
+// the file system resolves to .git are refused as well.
 function assertWritable(root, abs) {
   const rel = relPath(root, abs);
   if (rel === '.') throw pathError(tr('The workspace root itself cannot be changed.'));
-  if (rel.split('/').includes('.git')) throw pathError(tr('Files inside .git cannot be changed with file tools.'));
+  const denied = () => pathError(tr('Files inside .git cannot be changed with file tools.'));
+  if (rel.split('/').some(isGitSegment)) throw denied();
+  const rootReal = fs.realpathSync.native(root);
+  let probe = abs;
+  while (!fs.existsSync(probe) && path.dirname(probe) !== probe) probe = path.dirname(probe);
+  const real = path.relative(rootReal, fs.realpathSync.native(probe));
+  if (real.split(path.sep).some(isGitSegment)) throw denied();
 }
 
 export function listFiles(root, rel = '.', { recursive = true, max = 2000 } = {}) {

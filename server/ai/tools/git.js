@@ -16,7 +16,11 @@ function exec(args, { cwd, timeout = 20_000 } = {}) {
   return new Promise((resolve) => {
     execFile('git', args, {
       cwd, timeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
-      env: safeEnv({ GIT_TERMINAL_PROMPT: '0', GIT_CEILING_DIRECTORIES: cwd ? path.dirname(cwd) : '', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' }),
+      env: safeEnv({
+        GIT_TERMINAL_PROMPT: '0', GIT_CEILING_DIRECTORIES: cwd ? path.dirname(cwd) : '', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C',
+        // ":" is git's built-in no-op editor; no pager, askpass or ssh program runs.
+        GIT_EDITOR: ':', GIT_SEQUENCE_EDITOR: ':', GIT_PAGER: 'cat', GIT_ASKPASS: '', SSH_ASKPASS: '',
+      }),
     }, (err, stdout, stderr) => resolve({ ok: !err, code: err?.code ?? 0, stdout: String(stdout), stderr: String(stderr), missing: err?.code === 'ENOENT' }));
   });
 }
@@ -35,9 +39,18 @@ function hooksDir() {
   return dir;
 }
 
+// Config keys that make git run other programs are overridden on every call,
+// so a repository config cannot turn a read-only command into code execution.
+const SAFE_CONFIG = [
+  'core.fsmonitor=false', 'core.untrackedCache=false', 'core.editor=:', 'core.pager=cat', 'core.askPass=',
+  'core.sshCommand=', 'credential.helper=', 'protocol.allow=never', 'commit.gpgSign=false', 'tag.gpgSign=false',
+  'core.quotepath=off',
+];
+
 async function git(root, args, opts) {
   if (!(await gitAvailable())) throw new HttpError(409, tr('Git is not installed on the server.'));
-  return exec(['-c', `core.hooksPath=${hooksDir()}`, '-c', 'core.quotepath=off', ...args], { cwd: root, ...opts });
+  const config = [`core.hooksPath=${hooksDir()}`, ...SAFE_CONFIG].flatMap((kv) => ['-c', kv]);
+  return exec(['--no-pager', ...config, ...args], { cwd: root, ...opts });
 }
 
 export async function isRepo(root) {
@@ -72,11 +85,11 @@ export async function gitStatus(root) {
 
 export async function gitDiff(root, { file } = {}) {
   await requireRepo(root);
-  const args = ['diff', '--no-color', '--no-ext-diff'];
+  const args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv'];
   if (file) args.push('--', file);
   const r = await git(root, args);
   if (!r.ok) throw failed(r);
-  const staged = await git(root, ['diff', '--cached', '--no-color', '--no-ext-diff', ...(file ? ['--', file] : [])]);
+  const staged = await git(root, ['diff', '--cached', '--no-color', '--no-ext-diff', '--no-textconv', ...(file ? ['--', file] : [])]);
   return { diff: r.stdout, staged: staged.ok ? staged.stdout : '' };
 }
 
