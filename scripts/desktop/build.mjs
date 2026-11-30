@@ -150,7 +150,9 @@ await build({
     directories: { output: serverOut },
     files: ['main.cjs', 'preload.cjs', 'strings.cjs', 'panel.html', 'panel.js', 'panel.css', 'icon.png', 'package.json', 'node_modules/**/*'],
     extraResources: [
+      // electron-builder always drops a top-level node_modules folder, so copy it as its own resource.
       { from: stage, to: 'app-server' },
+      { from: path.join(stage, 'node_modules'), to: 'app-server/node_modules', filter: ['**/*'] },
       { from: nodeDir, to: 'node' },
       { from: updates, to: 'client-updates' },
     ],
@@ -163,6 +165,15 @@ await build({
     publish: [{ provider: 'generic', url: 'http://localhost/rongpt-server-updates' }],
   },
 });
+
+// Fail the build if the packaged server can't resolve its dependencies.
+const packagedServer = path.join(serverOut, 'win-unpacked', 'resources', 'app-server');
+for (const dep of Object.keys(pkg.dependencies)) {
+  if (!fs.existsSync(path.join(packagedServer, 'node_modules', dep, 'package.json'))) {
+    console.error(`Packaged server is missing dependency "${dep}" (${packagedServer})`);
+    process.exit(1);
+  }
+}
 
 step('Done');
 for (const dir of [clientOut, serverOut]) {
