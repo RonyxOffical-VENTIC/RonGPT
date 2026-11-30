@@ -1,0 +1,446 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, ApiError, streamNdjson, downloadBlob, safeFilename } from '../lib/api.js';
+import { useApp } from '../lib/store.jsx';
+import { artifactTypeForLang, extractCodeBlocks } from '../lib/markdown.js';
+import { dateTime } from '../lib/format.js';
+import Composer, { AttachmentChip } from '../components/Composer.jsx';
+import Markdown from '../components/Markdown.jsx';
+import ArtifactPreview, { CodeView } from '../components/ArtifactFrame.jsx';
+import { Icon } from '../components/icons.jsx';
+import { Button, ErrorState, IconButton, Menu, Skeleton, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
+import { useConversationActions } from '../components/Sidebar.jsx';
+
+function greeting(name) {
+  const h = new Date().getHours();
+  const part = h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return `${part}, ${String(name || '').split(' ')[0]}`;
+}
+
+export function AiNotice({ compact }) {
+  const { can } = useApp();
+  return (
+    <div className={cx('ai-notice', compact && 'is-compact')}>
+      <div className="ai-notice-icon"><Icon name="cpu" size={18} /></div>
+      <div>
+        <strong>No AI provider is configured yet</strong>
+        <p>
+          {can('admin.providers')
+            ? 'Connect a provider and add at least one model to start chatting. Everything else in RonGPT works without it.'
+            : 'An administrator needs to connect an AI provider before chats can be answered. Documents, tables, files and projects are available now.'}
+        </p>
+        {can('admin.providers') && <Link to="/settings/ai" className="btn btn-primary btn-sm"><span>Configure AI</span></Link>}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Artifact side panel ----------
+function ArtifactPanel({ panel, onClose, conversationId, projectId }) {
+  const [tab, setTab] = useState('preview');
+  const [saving, setSaving] = useState(false);
+  const [savedId, setSavedId] = useState(null);
+  const toast = useToast();
+  const navigate = useNavigate();
+  useEffect(() => {
+    setTab(['html', 'svg', 'react', 'markdown'].includes(panel.type) ? 'preview' : 'code');
+    setSavedId(null);
+  }, [panel]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const firstLine = panel.code.split('\n').find((l) => l.trim()) || '';
+      const titleMatch = panel.code.match(/<title>([^<]{1,80})<\/title>/i);
+      const r = await api.post('/api/artifacts', {
+        title: titleMatch?.[1] || `${panel.type.toUpperCase()} · ${firstLine.slice(0, 40)}`,
+        type: panel.type, language: panel.lang || null, content: panel.code,
+        conversation_id: conversationId, message_id: panel.messageId, project_id: projectId || undefined,
+      });
+      setSavedId(r.id);
+      toast.success('Saved to artifacts.');
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const ext = { html: 'html', svg: 'svg', react: 'jsx', markdown: 'md' }[panel.type] || panel.lang || 'txt';
+  return (
+    <aside className="artifact-panel" aria-label="Artifact preview">
+      <div className="artifact-panel-head">
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'preview', label: 'Preview' }, { value: 'code', label: 'Code' }]} />
+        <div className="row-gap">
+          <IconButton icon="download" label="Download" onClick={() => downloadBlob(panel.code, `artifact.${ext}`)} />
+          {savedId
+            ? <Button size="sm" icon="external" onClick={() => navigate(`/artifacts/${savedId}`)}>Open</Button>
+            : <Button size="sm" variant="primary" onClick={save} loading={saving}>Save</Button>}
+          <IconButton icon="close" label="Close panel" onClick={onClose} />
+        </div>
+      </div>
+      <div className="artifact-panel-body">
+        {tab === 'preview' ? <ArtifactPreview type={panel.type} content={panel.code} language={panel.lang} /> : <CodeView content={panel.code} language={panel.lang} />}
+      </div>
+    </aside>
+  );
+}
+
+// ---------- Messages ----------
+function UserMessage({ m, onEdit, streaming }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(m.content);
+  const { settings } = useApp();
+  return (
+    <div className="msg msg-user">
+      {m.attachments?.length > 0 && (
+        <div className="msg-attachments">{m.attachments.map((a) => <AttachmentChip key={a.id} a={a} />)}</div>
+      )}
+      {editing ? (
+        <div className="msg-edit">
+          <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={Math.min(12, draft.split('\n').length + 1)} autoFocus />
+          <div className="row-gap end">
+            <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setDraft(m.content); }}>Cancel</Button>
+            <Button variant="primary" size="sm" disabled={!draft.trim()} onClick={() => { setEditing(false); onEdit(m, draft); }}>Save & submit</Button>
+          </div>
+        </div>
+      ) : (
+        m.content && <div className="msg-bubble">{m.content}</div>
+      )}
+      {!editing && (
+        <div className="msg-actions user">
+          {settings.show_timestamps && <span className="msg-time">{dateTime(m.created_at)}</span>}
+          <CopyIcon text={m.content} />
+          {!streaming && <IconButton icon="edit" label="Edit message" onClick={() => setEditing(true)} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CopyIcon({ text }) {
+  const [done, setDone] = useState(false);
+  return (
+    <IconButton icon={done ? 'check' : 'copy'} label="Copy" onClick={async () => {
+      try {
+        await navigator.clipboard.writeText(text || '');
+        setDone(true);
+        setTimeout(() => setDone(false), 1400);
+      } catch { /* clipboard denied */ }
+    }} />
+  );
+}
+
+function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOpenCode, modelName }) {
+  const { settings } = useApp();
+  const blocks = useMemo(() => (m.status === 'streaming' ? [] : extractCodeBlocks(m.content)
+    .map((b) => ({ ...b, type: artifactTypeForLang(b.lang, b.code) }))
+    .filter((b) => ['html', 'svg', 'react'].includes(b.type))), [m.content, m.status]);
+  const openCode = useCallback((b) => onOpenCode({ ...b, messageId: m.id }), [onOpenCode, m.id]);
+  return (
+    <div className="msg msg-assistant">
+      {m.content ? <Markdown content={m.content} onOpenCode={openCode} /> : m.status === 'streaming' && <div className="thinking"><span /><span /><span /></div>}
+      {m.status === 'streaming' && m.content && <span className="caret" aria-hidden="true" />}
+      {m.status === 'stopped' && <div className="msg-note">Generation stopped.</div>}
+      {m.status === 'error' && (
+        <div className="msg-error" role="alert">
+          <Icon name="alert" size={15} />
+          <div><strong>The AI provider returned an error.</strong><div>{m.error}</div></div>
+          {isLast && !streaming && <Button size="sm" icon="refresh" onClick={() => onRegenerate(m)}>Retry</Button>}
+        </div>
+      )}
+      {blocks.length > 0 && (
+        <div className="artifact-cards">
+          {blocks.map((b, i) => (
+            <button key={i} type="button" className="artifact-card" onClick={() => openCode(b)}>
+              <span className="artifact-card-icon"><Icon name="code" size={16} /></span>
+              <span><strong>{b.type === 'react' ? 'React component' : b.type === 'svg' ? 'SVG graphic' : 'HTML page'}</strong><small>Click to preview</small></span>
+            </button>
+          ))}
+        </div>
+      )}
+      {m.status !== 'streaming' && (
+        <div className="msg-actions">
+          <CopyIcon text={m.content} />
+          {!streaming && <IconButton icon="refresh" label="Regenerate" onClick={() => onRegenerate(m)} />}
+          <IconButton icon="thumbUp" label="Good response" active={m.feedback === 1} onClick={() => onFeedback(m, m.feedback === 1 ? 0 : 1)} />
+          <IconButton icon="thumbDown" label="Bad response" active={m.feedback === -1} onClick={() => onFeedback(m, m.feedback === -1 ? 0 : -1)} />
+          {(modelName || settings.show_timestamps) && (
+            <span className="msg-time">{[modelName, settings.show_timestamps && dateTime(m.created_at)].filter(Boolean).join(' · ')}</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Conversation ----------
+function Conversation({ id }) {
+  const { upsertConversation, models, settings, refreshModels, removeConversation } = useApp();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const actions = useConversationActions();
+  const [conv, setConv] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [error, setError] = useState(null);
+  const [streaming, setStreaming] = useState(false);
+  const [notConfigured, setNotConfigured] = useState(false);
+  const [modelId, setModelId] = useState(null);
+  const [panel, setPanel] = useState(null);
+  const ctrlRef = useRef(null);
+  const scrollRef = useRef(null);
+  const stickRef = useRef(true);
+  const composerRef = useRef(null);
+  const initialSent = useRef(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const data = await api.get(`/api/conversations/${id}`);
+      setConv(data);
+      setMessages(data.messages);
+      setModelId((m) => m || data.model_id || settings.default_model_id || null);
+      return data;
+    } catch (e) {
+      setError(e);
+      return null;
+    }
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    load().then((data) => {
+      const initial = location.state?.initial;
+      if (data && initial && !initialSent.current && data.messages.length === 0) {
+        initialSent.current = true;
+        navigate(location.pathname, { replace: true, state: null });
+        send(initial);
+      }
+    });
+    return () => ctrlRef.current?.abort();
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const scrollToBottom = (force) => {
+    const el = scrollRef.current;
+    if (el && (force || stickRef.current)) el.scrollTop = el.scrollHeight;
+  };
+  useEffect(() => scrollToBottom(), [messages]);
+
+  const runStream = async (url, body) => {
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    setStreaming(true);
+    setNotConfigured(false);
+    stickRef.current = true;
+    let autoOpened = false;
+    try {
+      for await (const evt of streamNdjson(url, body, { signal: ctrl.signal })) {
+        if (evt.type === 'user_message') setMessages((list) => [...list.filter((x) => x.id !== evt.message.id), evt.message]);
+        else if (evt.type === 'truncate') setMessages((list) => list.filter((x) => x.seq < evt.from_seq));
+        else if (evt.type === 'title') {
+          setConv((c) => ({ ...c, title: evt.title }));
+          upsertConversation({ ...conv, id, title: evt.title, updated_at: Date.now(), pinned: conv?.pinned || false });
+        } else if (evt.type === 'assistant_start') setMessages((list) => [...list, evt.message]);
+        else if (evt.type === 'delta') {
+          setMessages((list) => {
+            const copy = [...list];
+            const last = copy[copy.length - 1];
+            copy[copy.length - 1] = { ...last, content: last.content + evt.text };
+            return copy;
+          });
+        } else if (evt.type === 'done') {
+          setMessages((list) => [...list.slice(0, -1), evt.message]);
+          if (settings.chat_auto_open_artifacts && !autoOpened) {
+            const b = extractCodeBlocks(evt.message.content).map((x) => ({ ...x, type: artifactTypeForLang(x.lang, x.code) }))
+              .find((x) => ['html', 'svg', 'react'].includes(x.type));
+            if (b) {
+              autoOpened = true;
+              setPanel({ ...b, messageId: evt.message.id });
+            }
+          }
+        }
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') {
+        setMessages((list) => list.map((m, i) => (i === list.length - 1 && m.status === 'streaming' ? { ...m, status: 'stopped' } : m)));
+      } else if (e instanceof ApiError && e.code === 'AI_NOT_CONFIGURED') {
+        setNotConfigured(true);
+        refreshModels().catch(() => {});
+        return 'not_configured';
+      } else toast.error(e);
+    } finally {
+      setStreaming(false);
+      ctrlRef.current = null;
+      // Sync the sidebar with the server's view (title may have been set during the stream).
+      api.get(`/api/conversations/${id}`).then(({ messages: _m, project: _p, ...fresh }) => upsertConversation(fresh)).catch(() => {});
+    }
+    return 'ok';
+  };
+
+  const send = async ({ content, attachments }) => {
+    const result = await runStream(`/api/conversations/${id}/messages`, {
+      content, attachments: attachments.map((a) => a.id), model_id: modelId,
+    });
+    if (result === 'not_configured') {
+      composerRef.current?.setText(content);
+      const fresh = await api.get(`/api/conversations/${id}`).catch(() => null);
+      if (fresh && fresh.messages.length === 0 && location.state?.created) {
+        await api.del(`/api/conversations/${id}`).catch(() => {});
+        removeConversation(id);
+      }
+    }
+  };
+  const regenerate = (m) => runStream(`/api/conversations/${id}/regenerate`, { message_id: m.id, model_id: modelId });
+  const edit = (m, content) => runStream(`/api/conversations/${id}/messages/${m.id}/edit`, { content, model_id: modelId });
+  const feedback = async (m, value) => {
+    setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, feedback: value } : x)));
+    try {
+      await api.post(`/api/conversations/${id}/messages/${m.id}/feedback`, { value });
+      if (value) toast.success('Thanks for the feedback.');
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  const openCode = useCallback(({ lang, code, messageId }) => {
+    const type = artifactTypeForLang(lang, code);
+    setPanel({ lang, code, type: type === 'code' && lang === 'markdown' ? 'markdown' : type, messageId });
+  }, []);
+
+  const changeModel = async (mid) => {
+    setModelId(mid);
+    api.patch(`/api/conversations/${id}`, { model_id: mid }).catch(() => {});
+  };
+
+  if (error) return <div className="page"><ErrorState error={error} onRetry={load} /></div>;
+
+  const modelName = (mid) => models.find((x) => x.id === mid)?.name;
+
+  return (
+    <div className={cx('chat', panel && 'has-panel')}>
+      <div className="chat-column">
+        <header className="chat-header">
+          <div className="chat-title">
+            {conv?.project && <Link to={`/projects/${conv.project.id}`} className="crumb"><Icon name="folder" size={13} />{conv.project.name}</Link>}
+            {conv?.project && <span className="crumb-sep">/</span>}
+            {conv ? <button type="button" className="chat-title-btn" onClick={() => actions.rename(conv).then(load)}>{conv.title}</button> : <Skeleton width={180} />}
+          </div>
+          {conv && (
+            <Menu align="end" trigger={<IconButton icon="dots" label="Conversation actions" />} items={[
+              { label: conv.pinned ? 'Unpin' : 'Pin', icon: 'pin', onClick: () => actions.pin(conv).then(load) },
+              { label: 'Rename', icon: 'edit', onClick: () => actions.rename(conv).then(load) },
+              {
+                label: 'Export as Markdown', icon: 'download', onClick: async () => {
+                  const r = await api.raw('GET', `/api/conversations/${id}/export`);
+                  downloadBlob(await r.blob(), `${safeFilename(conv.title, 'chat')}.md`);
+                },
+              },
+              { label: 'Archive', icon: 'archive', onClick: () => actions.archive(conv) },
+              '-',
+              { label: 'Delete', icon: 'trash', danger: true, onClick: () => actions.remove(conv) },
+            ]} />
+          )}
+        </header>
+        <div className="chat-scroll" ref={scrollRef} onScroll={(e) => {
+          const el = e.currentTarget;
+          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}>
+          <div className="chat-thread">
+            {!conv && <div className="thread-skeleton"><Skeleton width="60%" height={18} /><Skeleton width="85%" /><Skeleton width="70%" /></div>}
+            {messages.map((m, i) => (m.role === 'user'
+              ? <UserMessage key={m.id} m={m} onEdit={edit} streaming={streaming} />
+              : <AssistantMessage key={m.id} m={m} isLast={i === messages.length - 1} streaming={streaming}
+                onRegenerate={regenerate} onFeedback={feedback} onOpenCode={openCode} modelName={modelName(m.model_id)} />))}
+            {notConfigured && <AiNotice compact />}
+          </div>
+        </div>
+        <div className="chat-composer-wrap">
+          <Composer ref={composerRef} onSend={send} onStop={() => ctrlRef.current?.abort()} streaming={streaming}
+            placeholder="Reply to RonGPT…" modelId={modelId} onModelChange={changeModel} projectId={conv?.project_id} autoFocus />
+          <div className="composer-note">RonGPT can make mistakes. Verify important information.</div>
+        </div>
+      </div>
+      {panel && <ArtifactPanel panel={panel} onClose={() => setPanel(null)} conversationId={id} projectId={conv?.project_id} />}
+    </div>
+  );
+}
+
+// ---------- New chat (welcome) ----------
+function NewChat() {
+  const { user, aiConfigured, models, settings, upsertConversation, conversations } = useApp();
+  const [params] = useSearchParams();
+  const projectId = params.get('project');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const toast = useToast();
+  const initialAttachments = location.state?.attach ? [location.state.attach] : undefined;
+  const [modelId, setModelId] = useState(settings.default_model_id || null);
+  const [project, setProject] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (projectId) api.get(`/api/projects/${projectId}`).then(setProject).catch(() => setProject(null));
+    else setProject(null);
+  }, [projectId]);
+
+  const start = async (payload) => {
+    if (!aiConfigured) return;
+    setBusy(true);
+    try {
+      const conv = await api.post('/api/conversations', { project_id: projectId || null, model_id: modelId });
+      upsertConversation(conv);
+      navigate(`/chat/${conv.id}`, { state: { initial: payload, created: true } });
+    } catch (e) {
+      toast.error(e);
+      setBusy(false);
+    }
+  };
+
+  const suggestions = [
+    ['Write', 'Draft a clear project update for my team'],
+    ['Learn', 'Explain how public-key cryptography works'],
+    ['Code', 'Build a responsive HTML pricing page'],
+    ['Analyze', 'Help me structure a data analysis plan'],
+  ];
+  const composerRef = useRef(null);
+
+  return (
+    <div className="welcome">
+      <div className="welcome-inner">
+        {project && (
+          <Link to={`/projects/${project.id}`} className="welcome-project"><Icon name="folder" size={14} /> {project.name}</Link>
+        )}
+        <h1 className="welcome-title">{greeting(user?.name)}</h1>
+        {!aiConfigured && <AiNotice />}
+        <Composer ref={composerRef} onSend={start} disabled={!aiConfigured || busy} modelId={modelId} onModelChange={setModelId}
+          projectId={projectId} autoFocus initialAttachments={initialAttachments} placeholder={aiConfigured ? 'How can I help you today?' : 'Chat is unavailable until an AI provider is configured'} />
+        {aiConfigured && (
+          <div className="suggestions">
+            {suggestions.map(([k, s]) => (
+              <button key={k} type="button" className="suggestion" onClick={() => composerRef.current?.setText(s)}>
+                <span>{k}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {models.length > 0 && conversations.length > 0 && (
+          <div className="welcome-recent">
+            <h2>Recent chats</h2>
+            <div className="recent-grid">
+              {conversations.slice(0, 6).map((c) => (
+                <Link key={c.id} to={`/chat/${c.id}`} className="recent-card">
+                  <Icon name="chat" size={14} />
+                  <span>{c.title}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ChatPage() {
+  const { id } = useParams();
+  return id ? <Conversation key={id} id={id} /> : <NewChat />;
+}

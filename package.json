@@ -1,0 +1,49 @@
+{
+  "name": "rongpt",
+  "version": "1.0.0",
+  "description": "RonGPT — AI workspace platform. Developed by Ronyx. Powered by Magic Services.",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "build": "vite build --config client/vite.config.js",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "installer:reset": "node scripts/reset-installer.js",
+    "test": "node --test --disable-warning=ExperimentalWarning \"tests/**/*.test.js\""
+  },
+  "author": "Ronyx",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "mysql2": "^3.26.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@babel/standalone": "^8.1.4",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/source-serif-4": "^5.3.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/extensions": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "@vitejs/plugin-react": "^6.3.0",
+    "dompurify": "^3.5.0",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
+    "marked": "^18.3.0",
+    "marked-katex-extension": "^5.1.13",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-dom18": "npm:react-dom@^18.3.1",
+    "react-router-dom": "^7.18.7",
+    "react18": "npm:react@^18.3.1",
+    "turndown": "^7.2.5",
+    "vite": "^8.4.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
