@@ -171,3 +171,5 @@ tests/             node:test suite
 ```
 
 The interface is currently in English. The language setting controls date and number formatting, and the response-language preference controls the language of AI replies.
+#   R o n G P T  
+ 
