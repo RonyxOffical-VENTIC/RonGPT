@@ -482,6 +482,7 @@ function About() {
         <dt>{t('Workspace')}</dt><dd>{appInfo?.name}</dd>
         {appInfo?.url && <><dt>{t('Address')}</dt><dd>{appInfo.url}</dd></>}
         <dt>{t('Timezone')}</dt><dd>{appInfo?.timezone}</dd>
+        {window.rongptDesktop && <><dt>{t('Desktop app version')}</dt><dd>{window.rongptDesktop.version}</dd></>}
         {info && (
           <>
             <dt>{t('Installed')}</dt><dd>{info.installation.installedAt ? dateTime(Date.parse(info.installation.installedAt)) : '—'}</dd>
@@ -490,6 +491,7 @@ function About() {
           </>
         )}
       </dl>
+      {window.rongptDesktop && <Button icon="server" onClick={() => window.rongptDesktop.changeServer()}>{t('Change server…')}</Button>}
     </div>
   );
 }

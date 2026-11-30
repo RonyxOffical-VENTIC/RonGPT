@@ -25,8 +25,12 @@ function Stat({ label, value, sub }) {
 function Overview() {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
+  const [desktop, setDesktop] = useState(null);
   const load = useCallback(() => api.get('/api/admin/overview').then(setD).catch(setError), []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    api.get('/api/desktop/info').then(setDesktop).catch(() => setDesktop(null));
+  }, [load]);
   if (error) return <ErrorState error={error} onRetry={load} />;
   if (!d) return <SkeletonList rows={6} />;
   const c = d.counts;
@@ -87,6 +91,16 @@ function Overview() {
             <dt>{t('Data directory')}</dt><dd className="break">{d.installation.dataDir}</dd>
           </dl>
           <p className="muted small">{t('To rerun the installer, stop the server and run')} <code>npm run installer:reset</code> {t('on the host.')}</p>
+        </section>
+        <section className="card">
+          <h3>{t('Desktop app')}</h3>
+          {desktop?.client ? (
+            <dl className="kv">
+              <dt>{t('Available for clients')}</dt><dd>RonGPT {desktop.client.version} · {formatBytes(desktop.client.size)}</dd>
+              <dt>{t('Download page')}</dt><dd><a href="/download" target="_blank" rel="noopener noreferrer">{window.location.origin}/download</a></dd>
+            </dl>
+          ) : <p className="muted">{t('Not bundled. The desktop app is distributed with Server Activation RonGPT.')}</p>}
+          {desktop?.managed && <p className="muted small">{t('Managed by')} Server Activation RonGPT · {t('Desktop apps download and update from this server.')}</p>}
         </section>
       </div>
       <div className="admin-credit">{t('RonGPT · Developed by Ronyx · Powered by Magic Services')}</div>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Server Activation RonGPT</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <div class="brand">RonGPT</div>
+      <div class="sub" data-s="appName"></div>
+    </div>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText"></span></div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <h1 id="heroTitle"></h1>
+        <p id="heroText"></p>
+        <p class="error" id="error" hidden></p>
+      </div>
+      <div class="hero-actions">
+        <button class="primary" id="toggle"></button>
+        <button id="restart" data-s="restart"></button>
+        <button id="openWeb" data-s="openWeb"></button>
+      </div>
+    </section>
+
+    <section class="card" id="setupCard" hidden>
+      <h2 data-s="setupTitle"></h2>
+      <p data-s="setupText"></p>
+      <div class="key-row"><code id="setupKey"></code><button id="copyKey" data-s="copy"></button></div>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2 data-s="addresses"></h2>
+        <p class="hint" data-s="addressesHint"></p>
+        <ul class="addresses" id="addresses"></ul>
+        <p class="hint" data-s="firewall"></p>
+      </section>
+
+      <section class="card">
+        <h2 data-s="desktopApp"></h2>
+        <p id="clientText"></p>
+        <button id="openDownload" data-s="openDownload"></button>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2 data-s="settings"></h2>
+      <form id="settings" class="form">
+        <label><span data-s="port"></span><input id="port" type="number" min="1" max="65535"></label>
+        <label class="wide"><span data-s="dataDir"></span>
+          <span class="row"><input id="dataDir" readonly><button type="button" id="chooseDir" data-s="choose"></button><button type="button" id="openDir" data-s="openFolder"></button></span>
+        </label>
+        <label class="check"><input id="autoStartServer" type="checkbox"><span data-s="autoStartServer"></span></label>
+        <label class="check"><input id="launchAtLogin" type="checkbox"><span data-s="launchAtLogin"></span></label>
+        <label class="check"><input id="minimizeToTray" type="checkbox"><span data-s="minimizeToTray"></span></label>
+        <h3 data-s="updates"></h3>
+        <label class="wide"><span data-s="updateUrl"></span><input id="updateUrl" placeholder="https://updates.example.com/rongpt-server/"></label>
+        <p class="hint wide" data-s="updateUrlHint"></p>
+        <label class="check"><input id="autoCheckUpdates" type="checkbox"><span data-s="autoCheckUpdates"></span></label>
+        <div class="row wide">
+          <button class="primary" type="submit" data-s="save"></button>
+          <span class="note" id="saveNote"></span>
+        </div>
+      </form>
+      <div class="update-row">
+        <span id="updateText"></span>
+        <span class="row">
+          <button id="checkUpdates" data-s="checkNow"></button>
+          <button id="installUpdate" class="primary" data-s="installUpdate" hidden></button>
+        </span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 data-s="logs"></h2><button id="clearLogs" data-s="clearLogs"></button></div>
+      <pre id="logs" class="logs"></pre>
+    </section>
+
+    <section class="card">
+      <h2 data-s="maintenance"></h2>
+      <p class="hint" data-s="resetInstallerText"></p>
+      <button id="resetInstaller" class="danger" data-s="resetInstaller"></button>
+    </section>
+
+    <footer><span data-s="credit"></span> · <span data-s="version"></span> <span id="version"></span></footer>
+  </main>
+  <script src="panel.js"></script>
+</body>
+</html>

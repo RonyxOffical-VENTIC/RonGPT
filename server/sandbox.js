@@ -2,14 +2,20 @@
 // without allow-same-origin, so they run in an opaque origin: no access to the
 // app's cookies, storage, DOM or authenticated API. This page has its own CSP
 // that forbids network connections from artifact code.
+import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import { ROOT_DIR } from './config.js';
 
+// Packaged builds ship these files in vendor/; development uses node_modules.
+const vendorFile = (name, devPath) => {
+  const packaged = path.join(ROOT_DIR, 'vendor', name);
+  return fs.existsSync(packaged) ? packaged : path.join(ROOT_DIR, 'node_modules', devPath);
+};
 const VENDOR = {
-  'react.js': path.join(ROOT_DIR, 'node_modules/react18/umd/react.production.min.js'),
-  'react-dom.js': path.join(ROOT_DIR, 'node_modules/react-dom18/umd/react-dom.production.min.js'),
-  'babel.js': path.join(ROOT_DIR, 'node_modules/@babel/standalone/babel.min.js'),
+  'react.js': vendorFile('react.js', 'react18/umd/react.production.min.js'),
+  'react-dom.js': vendorFile('react-dom.js', 'react-dom18/umd/react-dom.production.min.js'),
+  'babel.js': vendorFile('babel.js', '@babel/standalone/babel.min.js'),
 };
 
 const FRAME_HTML = `<!doctype html>

@@ -22,7 +22,9 @@ import { searchRouter } from './routes/search.js';
 import { adminRouter } from './routes/admin.js';
 import { aiRouter } from './routes/ai.js';
 import { sandboxRouter } from './sandbox.js';
-import { tr, languageMiddleware } from './lib/i18n.js';
+import { desktopRouter } from './desktop.js';
+
+import { tr, languageMiddleware } from './lib/i18n.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -84,7 +86,10 @@ app.use(languageMiddleware);
 app.use('/api', express.json({ limit: '25mb' }));
 app.use('/api', csrf);
 
+// Health check answers before installation too (used by the desktop app to find servers).
+app.get('/api/health', (req, res) => res.json({ ok: true, product: 'RonGPT', version: PRODUCT.version, installed }));
 app.use('/api/install', installerRouter({ onInstalled: activate }));
+app.use(desktopRouter());
 
 // Everything below requires a completed installation.
 app.use('/api', (req, res, next) => {
@@ -97,7 +102,6 @@ app.use('/api', (req, res, next) => {
 app.use('/api', loadUser);
 
 app.get('/api/bootstrap', bootstrapHandler());
-app.get('/api/health', (req, res) => res.json({ ok: true, version: PRODUCT.version }));
 app.use('/api/auth', authRouter());
 app.use('/api/account', accountRouter());
 app.use('/api/models', modelsRouter());

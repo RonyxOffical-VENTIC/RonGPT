@@ -1,6 +1,9 @@
 node_modules/
 client/dist/
 data/
+build/
+desktop/*/icon.png
 *.log
 .env
 .DS_Store
+desktop/client/defaults.json

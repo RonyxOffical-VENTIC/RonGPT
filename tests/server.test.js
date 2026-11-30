@@ -153,6 +153,12 @@ test('installer, auth, authorization and chat work end to end', async () => {
   assert.equal((await c.json('GET', '/api/bootstrap')).body.installed, false);
   assert.equal((await c.json('GET', '/api/conversations')).status, 503);
 
+  // Health and desktop endpoints answer before installation (used by the desktop app).
+  assert.deepEqual((await c.json('GET', '/api/health')).body.installed, false);
+  assert.equal((await c.json('GET', '/api/desktop/info')).body.client, null);
+  assert.equal((await c.req('GET', '/download')).status, 200);
+  assert.equal((await c.req('GET', '/updates/client/latest.yml')).status, 404);
+
   // Installer requires the setup key and CSRF token.
   assert.equal((await c.json('GET', '/api/install/requirements')).status, 401);
   const key = fs.readFileSync(path.join(DATA, 'setup-token.txt'), 'utf8').trim();

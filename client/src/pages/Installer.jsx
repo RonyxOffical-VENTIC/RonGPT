@@ -200,7 +200,7 @@ export default function Installer() {
           {STEPS.map((s, i) => (
             <li key={s} className={cx(i === step && 'is-current', i < step && 'is-done')}>
               <span className="step-mark">{i < step ? <Icon name="check" size={12} strokeWidth={2.2} /> : i + 1}</span>
-              {s}
+              {t(s)}
             </li>
           ))}
         </ol>

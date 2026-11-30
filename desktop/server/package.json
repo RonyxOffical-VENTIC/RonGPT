@@ -1,0 +1,13 @@
+{
+  "name": "rongpt-server-activation",
+  "productName": "Server Activation RonGPT",
+  "version": "1.0.0",
+  "description": "Runs and manages the RonGPT server. Developed by Ronyx. Powered by Magic Services.",
+  "author": "Ronyx",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.cjs",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

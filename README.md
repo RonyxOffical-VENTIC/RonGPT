@@ -32,6 +32,31 @@ Run the tests:
 npm test
 ```
 
+## Windows: installers and desktop app
+
+```bash
+npm run desktop:build
+```
+
+This produces two installers in `build/release/`:
+
+| File | Purpose |
+|---|---|
+| `server/Server-Activation-RonGPT-Setup-<version>.exe` | Installs **Server Activation RonGPT** on the server PC. It contains Node.js, the RonGPT server and web client, and the desktop-app installer. The control panel starts/stops the server, shows its addresses and setup key, and handles the port, data folder, autostart with Windows, logs, installer reset and updates. |
+| `client/RonGPT-Setup-<version>.exe` | Installs the **RonGPT** desktop app on workstations. It connects to the server and updates itself from it. Workstations can also download it from `http://<server>:<port>/download`. |
+
+The default server address for the desktop app is set in `package.json` under `rongpt.defaultServerUrl` (currently `http://5.175.221.205:3100`). The server app uses port **3100** by default.
+
+**Updates**
+- *Desktop apps* update automatically from the RonGPT server (`/updates/client`). When you install a new Server Activation version, it ships the matching desktop app, and workstations pick it up.
+- *Server Activation RonGPT* updates from the address entered in its settings ("Update address"). To publish an update, raise `version` in `package.json`, run `npm run desktop:build`, and upload `Server-Activation-RonGPT-Setup-<version>.exe`, its `.blockmap` and `latest.yml` from `build/release/server/` to that address.
+
+The installers are not code-signed, so Windows SmartScreen shows a warning on first install ("More info → Run anyway"). A code-signing certificate removes this warning.
+
+## Language
+
+The interface is available in **German (default)** and **English**. The installer has a language switch, and the workspace default is set during installation. Each user can change their interface language under Settings → General. Server messages follow the user's language. Translations live in `shared/i18n/de.js`, and `npm test` checks that every text has a German translation.
+
 ## Installer
 
 The wizard has eight steps. Every check and action runs on the server and reports what actually happened.

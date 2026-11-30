@@ -1,0 +1,13 @@
+{
+  "name": "rongpt-desktop",
+  "productName": "RonGPT",
+  "version": "1.0.0",
+  "description": "RonGPT desktop app. Developed by Ronyx. Powered by Magic Services.",
+  "author": "Ronyx",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.cjs",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
