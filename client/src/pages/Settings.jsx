@@ -8,9 +8,10 @@ import {
   Alert, Badge, Button, EmptyState, IconButton, Input, Modal, Select, Spinner, Switch, Textarea, cx, useDialog, useToast,
 } from '../components/ui.jsx';
 import AiManagement from '../components/AiManagement.jsx';
+import MemorySettings from '../components/MemorySettings.jsx';
 import { t, tk, LANGUAGES } from '../i18n/index.js';
 const SECTIONS = [
-  ['general', tk('General'), 'settings'], ['ai', tk('AI'), 'cpu'], ['personalization', tk('Personalization'), 'user'], ['chats', tk('Chats'), 'chat'],
+  ['general', tk('General'), 'settings'], ['ai', tk('AI'), 'cpu'], ['personalization', tk('Personalization'), 'user'], ['memory', tk('Memory & agent'), 'memory'], ['chats', tk('Chats'), 'chat'],
   ['projects', tk('Projects'), 'folder'], ['documents', tk('Documents'), 'doc'], ['files', tk('Files'), 'file'], ['privacy', tk('Privacy'), 'eye'],
   ['security', tk('Security'), 'lock'], ['account', tk('Account'), 'user'], ['about', tk('About RonGPT'), 'info'],
 ];
@@ -501,7 +502,7 @@ export default function Settings() {
   const navigate = useNavigate();
   const { can } = useApp();
   const content = {
-    general: <General />, ai: <AiSettings />, personalization: <Personalization />, chats: <Chats />, projects: <ProjectsPrefs />,
+    general: <General />, ai: <AiSettings />, personalization: <Personalization />, memory: <MemorySettings />, chats: <Chats />, projects: <ProjectsPrefs />,
     documents: <DocumentsPrefs />, files: <FilesPrefs />, privacy: <Privacy />, security: <Security />, account: <Account />, about: <About />,
   }[section];
   return (

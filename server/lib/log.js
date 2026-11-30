@@ -19,7 +19,7 @@ export function systemLog(level, message, extra) {
 
 // Security-relevant events are always recorded; general activity only when
 // the administrator has enabled activity logging.
-const ALWAYS = /^(auth\.|admin\.|account\.|provider\.|model\.)/;
+const ALWAYS = /^(auth\.|admin\.|account\.|provider\.|model\.|agent\.|tool\.)/;
 
 export async function audit(req, action, { targetType, targetId, details, level = 'info', userId } = {}) {
   if (!hasDb()) return;

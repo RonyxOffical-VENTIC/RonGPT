@@ -8,9 +8,29 @@ import Composer, { AttachmentChip } from '../components/Composer.jsx';
 import Markdown from '../components/Markdown.jsx';
 import ArtifactPreview, { CodeView } from '../components/ArtifactFrame.jsx';
 import { Icon } from '../components/icons.jsx';
-import { Button, ErrorState, IconButton, Menu, Skeleton, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
+import { Badge, Button, ErrorState, IconButton, Menu, Skeleton, Spinner, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
 import { useConversationActions, chatTitle } from '../components/Sidebar.jsx';
-import { t } from '../i18n/index.js';
+import { t, tk } from '../i18n/index.js';
+
+// Applies streamed agent events to the message being generated.
+function withSteps(m) {
+  return m.steps?.length ? m.steps.map((s) => ({ ...s, calls: [...s.calls] })) : [];
+}
+function appendText(m, text) {
+  const steps = withSteps(m);
+  if (!steps.length || steps[steps.length - 1].calls.length) steps.push({ text: '', calls: [] });
+  steps[steps.length - 1].text += text;
+  return { ...m, content: (m.content || '') + text, steps };
+}
+function addCall(m, call) {
+  const steps = withSteps(m);
+  if (!steps.length) steps.push({ text: '', calls: [] });
+  steps[steps.length - 1].calls.push(call);
+  return { ...m, steps };
+}
+function updateCall(m, call) {
+  return { ...m, steps: withSteps(m).map((s) => ({ ...s, calls: s.calls.map((c) => (c.id === call.id ? { ...c, ...call } : c)) })) };
+}
 function greeting(name) {
   const h = new Date().getHours();
   const part = h < 5 ? t('Good evening') : h < 12 ? t('Good morning') : h < 18 ? t('Good afternoon') : t('Good evening');
@@ -131,17 +151,85 @@ function CopyIcon({ text }) {
   );
 }
 
-function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOpenCode, modelName }) {
+// ---------- Agent tool steps ----------
+const CALL_STATUS = {
+  running: ['accent', tk('Running')], done: ['success', tk('Done')], error: ['error', tk('Failed')],
+  awaiting_approval: ['warn', tk('Needs approval')], denied: ['neutral', tk('Denied')], cancelled: ['neutral', tk('Cancelled')],
+};
+
+function argsSummary(call) {
+  const a = call.args || {};
+  return a.command || a.path || a.url || a.query || a.message || a.content || '';
+}
+
+function ToolCall({ call, onDecide, disabled }) {
+  const [busy, setBusy] = useState(null);
+  const [tone, label] = CALL_STATUS[call.status] || ['neutral', call.status];
+  const summary = String(argsSummary(call)).split('\n')[0].slice(0, 120);
+  const decide = async (decision) => {
+    setBusy(decision);
+    try {
+      await onDecide(call, decision);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className={cx('tool-call', `is-${call.status}`)}>
+      <details open={call.status === 'awaiting_approval'}>
+        <summary>
+          <Icon name={call.name === 'run_command' ? 'terminal' : call.name === 'web_fetch' ? 'link' : call.name.startsWith('git_') ? 'git' : 'tool'} size={14} />
+          <strong>{t(call.label || call.name)}</strong>
+          {summary && <code className="tool-call-arg">{summary}</code>}
+          <Badge tone={tone}>{t(label)}</Badge>
+          {call.status === 'running' && <Spinner size={12} />}
+        </summary>
+        <div className="tool-call-body">
+          <div className="tool-call-label">{t('Arguments')}</div>
+          <pre>{JSON.stringify(call.args, null, 2)}</pre>
+          {call.output != null && (
+            <>
+              <div className="tool-call-label">{t('Result')}{call.ms != null && <span className="muted"> · {call.ms} ms</span>}</div>
+              <pre>{call.output}</pre>
+            </>
+          )}
+        </div>
+      </details>
+      {call.status === 'awaiting_approval' && (
+        <div className="approval-card" role="group" aria-label={t('Approval request')}>
+          <Icon name="shield" size={16} />
+          <div className="approval-text">
+            <strong>{t('RonGPT wants to run "{tool}".', { tool: t(call.label || call.name) })}</strong>
+            <span>{t('Check the arguments above. Nothing happens until you approve.')}</span>
+          </div>
+          <Button size="sm" variant="ghost" disabled={disabled || Boolean(busy)} loading={busy === 'deny'} onClick={() => decide('deny')}>{t('Deny')}</Button>
+          <Button size="sm" variant="primary" disabled={disabled || Boolean(busy)} loading={busy === 'approve'} onClick={() => decide('approve')}>{t('Approve')}</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOpenCode, onDecide, modelName }) {
   const { settings } = useApp();
   const blocks = useMemo(() => (m.status === 'streaming' ? [] : extractCodeBlocks(m.content)
     .map((b) => ({ ...b, type: artifactTypeForLang(b.lang, b.code) }))
     .filter((b) => ['html', 'svg', 'react'].includes(b.type))), [m.content, m.status]);
   const openCode = useCallback((b) => onOpenCode({ ...b, messageId: m.id }), [onOpenCode, m.id]);
+  const hasSteps = m.steps?.some((s) => s.calls?.length);
   return (
     <div className="msg msg-assistant">
-      {m.content ? <Markdown content={m.content} onOpenCode={openCode} /> : m.status === 'streaming' && <div className="thinking"><span /><span /><span /></div>}
+      {hasSteps ? m.steps.map((s, i) => (
+        <div key={i} className="agent-step">
+          {s.text && <Markdown content={s.text} onOpenCode={openCode} />}
+          {s.calls.map((c) => <ToolCall key={c.id} call={c} disabled={streaming} onDecide={(call, d) => onDecide(m, call, d)} />)}
+        </div>
+      )) : m.content ? <Markdown content={m.content} onOpenCode={openCode} /> : null}
+      {!m.content && !hasSteps && m.status === 'streaming' && <div className="thinking"><span /><span /><span /></div>}
       {m.status === 'streaming' && m.content && <span className="caret" aria-hidden="true" />}
       {m.status === 'stopped' && <div className="msg-note">{t('Generation stopped.')}</div>}
+      {m.status === 'awaiting_approval' && <div className="msg-note">{t('Waiting for your approval. The agent continues after you answer every request.')}</div>}
+      {m.error && m.status !== 'error' && <div className="msg-note">{m.error}</div>}
       {m.status === 'error' && (
         <div className="msg-error" role="alert">
           <Icon name="alert" size={15} />
@@ -175,7 +263,9 @@ function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOp
 }
 
 // ---------- Conversation ----------
-function Conversation({ id }) {
+// `embedded` renders the chat inside another page (the Code workspace) without
+// the artifact side panel; `onTurnEnd` fires after every finished reply.
+export function Conversation({ id, embedded = false, onTurnEnd }) {
   const { upsertConversation, models, settings, refreshModels, removeConversation } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
@@ -240,17 +330,22 @@ function Conversation({ id }) {
         else if (evt.type === 'title') {
           setConv((c) => ({ ...c, title: evt.title }));
           upsertConversation({ ...conv, id, title: evt.title, updated_at: Date.now(), pinned: conv?.pinned || false });
-        } else if (evt.type === 'assistant_start') setMessages((list) => [...list, evt.message]);
-        else if (evt.type === 'delta') {
+        } else if (evt.type === 'assistant_start') {
+          setMessages((list) => (list.some((x) => x.id === evt.message.id)
+            ? list.map((x) => (x.id === evt.message.id ? { ...x, ...evt.message } : x)) : [...list, evt.message]));
+        } else if (evt.type === 'delta' || evt.type === 'tool_call' || evt.type === 'tool_result' || evt.type === 'approval_required') {
           setMessages((list) => {
             const copy = [...list];
             const last = copy[copy.length - 1];
-            copy[copy.length - 1] = { ...last, content: last.content + evt.text };
+            if (evt.type === 'delta') copy[copy.length - 1] = appendText(last, evt.text);
+            else if (evt.type === 'tool_call') copy[copy.length - 1] = addCall(last, evt.call);
+            else copy[copy.length - 1] = updateCall(last, evt.call);
             return copy;
           });
         } else if (evt.type === 'done') {
-          setMessages((list) => [...list.slice(0, -1), evt.message]);
-          if (settings.chat_auto_open_artifacts && !autoOpened) {
+          setMessages((list) => list.map((x) => (x.id === evt.message.id ? evt.message : x)));
+          onTurnEnd?.(evt.message);
+          if (!embedded && settings.chat_auto_open_artifacts && !autoOpened) {
             const b = extractCodeBlocks(evt.message.content).map((x) => ({ ...x, type: artifactTypeForLang(x.lang, x.code) }))
               .find((x) => ['html', 'svg', 'react'].includes(x.type));
             if (b) {
@@ -290,6 +385,16 @@ function Conversation({ id }) {
       }
     }
   };
+  const decide = async (m, call, decision) => {
+    try {
+      const r = await api.post(`/api/agent/approvals/${call.approval_id}`, { decision });
+      setMessages((list) => list.map((x) => (x.id === m.id ? updateCall(x, r.call) : x)));
+      if (r.remaining === 0) await runStream(`/api/conversations/${id}/messages/${m.id}/continue`, {});
+    } catch (e) {
+      toast.error(e);
+      load();
+    }
+  };
   const regenerate = (m) => runStream(`/api/conversations/${id}/regenerate`, { message_id: m.id, model_id: modelId });
   const edit = (m, content) => runStream(`/api/conversations/${id}/messages/${m.id}/edit`, { content, model_id: modelId });
   const feedback = async (m, value) => {
@@ -316,7 +421,7 @@ function Conversation({ id }) {
   const modelName = (mid) => models.find((x) => x.id === mid)?.name;
 
   return (
-    <div className={cx('chat', panel && 'has-panel')}>
+    <div className={cx('chat', panel && 'has-panel', embedded && 'is-embedded')}>
       <div className="chat-column">
         <header className="chat-header">
           <div className="chat-title">
@@ -349,7 +454,7 @@ function Conversation({ id }) {
             {messages.map((m, i) => (m.role === 'user'
               ? <UserMessage key={m.id} m={m} onEdit={edit} streaming={streaming} />
               : <AssistantMessage key={m.id} m={m} isLast={i === messages.length - 1} streaming={streaming}
-                onRegenerate={regenerate} onFeedback={feedback} onOpenCode={openCode} modelName={modelName(m.model_id)} />))}
+                onRegenerate={regenerate} onFeedback={feedback} onOpenCode={openCode} onDecide={decide} modelName={modelName(m.model_id)} />))}
             {notConfigured && <AiNotice compact />}
           </div>
         </div>
@@ -359,7 +464,7 @@ function Conversation({ id }) {
           <div className="composer-note">{t('RonGPT can make mistakes. Verify important information.')}</div>
         </div>
       </div>
-      {panel && <ArtifactPanel panel={panel} onClose={() => setPanel(null)} conversationId={id} projectId={conv?.project_id} />}
+      {panel && !embedded && <ArtifactPanel panel={panel} onClose={() => setPanel(null)} conversationId={id} projectId={conv?.project_id} />}
     </div>
   );
 }

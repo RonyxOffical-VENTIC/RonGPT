@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useApp } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
-import { groupByDate } from '../lib/format.js';
+import { groupByDate, relativeTime } from '../lib/format.js';
 import { Icon } from './icons.jsx';
 import { Menu, useDialog, useToast, cx, Skeleton } from './ui.jsx';
 import { t } from '../i18n/index.js';
@@ -88,6 +88,62 @@ function ConversationItem({ c, active }) {
   );
 }
 
+// Bell with unread count. Polls the server; notifications are created when an
+// agent run finishes, fails or needs approval.
+function NotificationBell() {
+  const [data, setData] = useState({ unread: 0, items: [] });
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const ref = useRef(null);
+  const load = useCallback(() => api.get('/api/notifications').then(setData).catch(() => {}), []);
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 30_000);
+    return () => clearInterval(timer);
+  }, [load]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+  const openItem = async (n) => {
+    setOpen(false);
+    if (!n.read_at) await api.post('/api/notifications/read', { ids: [n.id] }).catch(() => {});
+    load();
+    if (n.link) navigate(n.link);
+  };
+  return (
+    <div className="notif" ref={ref}>
+      <button type="button" className="icon-btn" aria-label={data.unread ? t('Notifications ({count} unread)', { count: data.unread }) : t('Notifications')}
+        aria-expanded={open} onClick={() => { setOpen((o) => !o); if (!open) load(); }}>
+        <Icon name="bell" size={17} />
+        {data.unread > 0 && <span className="notif-count">{data.unread > 9 ? '9+' : data.unread}</span>}
+      </button>
+      {open && (
+        <div className="notif-pop" role="dialog" aria-label={t('Notifications')}>
+          <div className="notif-head">
+            <strong>{t('Notifications')}</strong>
+            {data.unread > 0 && <button type="button" className="link-btn small" onClick={() => api.post('/api/notifications/read', {}).then(load)}>{t('Mark all read')}</button>}
+          </div>
+          {data.items.length === 0 ? <p className="muted small notif-empty">{t('No notifications.')}</p> : (
+            <ul>
+              {data.items.map((n) => (
+                <li key={n.id}>
+                  <button type="button" className={cx('notif-item', !n.read_at && 'is-unread')} onClick={() => openItem(n)}>
+                    <Icon name={n.type === 'approval_required' ? 'shield' : n.type === 'run_failed' ? 'alert' : 'check'} size={14} />
+                    <span><strong>{n.title}</strong>{n.body && <small>{n.body}</small>}<small className="muted">{relativeTime(n.created_at)}</small></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle, onOpenPalette }) {
   const { user, conversations, conversationsLoaded, can, appInfo } = useApp();
   const params = useParams();
@@ -109,6 +165,8 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
     can('tables.use') && { to: '/tables', icon: 'table', label: t('Tables') },
     can('artifacts.use') && { to: '/artifacts', icon: 'code', label: t('Artifacts') },
     can('files.use') && { to: '/files', icon: 'file', label: t('Files') },
+    can('code.use') && { to: '/code', icon: 'terminal', label: t('Code') },
+    can('chat.use') && { to: '/runs', icon: 'activity', label: t('Agent runs') },
   ].filter(Boolean);
 
   const initials = (user?.name || '?').split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase();
@@ -117,6 +175,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
     <aside className={cx('sidebar', mobileOpen && 'is-mobile-open')} aria-label={t('Primary')}>
       <div className="sidebar-top">
         {!collapsed && <NavLink to="/" className="brand-word" title={appInfo?.name || 'RonGPT'}>RonGPT</NavLink>}
+        {!collapsed && <NotificationBell />}
         <button type="button" className="icon-btn desktop-only" onClick={onToggle} aria-label={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
           title={collapsed ? t('Expand sidebar (Ctrl+.)') : t('Collapse sidebar (Ctrl+.)')}>
           <Icon name="sidebar" size={18} />

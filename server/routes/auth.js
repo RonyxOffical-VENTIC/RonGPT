@@ -132,6 +132,7 @@ export function bootstrapHandler() {
          WHERE m.available = 1 AND p.enabled = 1`,
       );
       base.ai = { configured: Number(ai?.n) > 0 };
+      base.agent = { terminalEnabled: Boolean(settings.terminal_enabled), webFetchEnabled: Boolean(settings.web_fetch_enabled), maxSteps: settings.agent_max_steps };
     }
     res.json(base);
   });

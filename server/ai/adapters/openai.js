@@ -19,7 +19,15 @@ function toWire(messages, system) {
   const out = [];
   if (system) out.push({ role: 'system', content: system });
   for (const m of messages) {
-    if (m.images?.length) {
+    if (m.role === 'tool') {
+      out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: m.content || '' });
+    } else if (m.role === 'assistant' && m.tool_calls?.length) {
+      out.push({
+        role: 'assistant',
+        content: m.content || null,
+        tool_calls: m.tool_calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } })),
+      });
+    } else if (m.images?.length) {
       out.push({
         role: m.role,
         content: [
@@ -30,6 +38,16 @@ function toWire(messages, system) {
     } else out.push({ role: m.role, content: m.content || '' });
   }
   return out;
+}
+
+export function parseToolArgs(raw) {
+  if (raw && typeof raw === 'object') return raw;
+  try {
+    const v = JSON.parse(raw || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : { __invalid_json: String(raw) };
+  } catch {
+    return { __invalid_json: String(raw) };
+  }
 }
 
 export const openaiAdapter = {
@@ -56,7 +74,7 @@ export const openaiAdapter = {
     return { message: tr('Connected. The endpoint reported {count} model identifier(s).', { count: ids.length }), discovered: ids };
   },
 
-  async *streamChat({ provider, model, messages, system, signal, maxTokens, temperature }) {
+  async *streamChat({ provider, model, messages, system, signal, maxTokens, temperature, tools }) {
     const body = {
       model: model.model_identifier,
       messages: toWire(messages, system),
@@ -65,6 +83,9 @@ export const openaiAdapter = {
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (temperature != null) body.temperature = temperature;
+    if (tools?.length) {
+      body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+    }
     const timeout = AbortSignal.timeout(Number(provider.config.timeout_ms) || 120000);
     const res = await fetch(url(provider, provider.config.chat_path || '/chat/completions', model.endpoint), {
       method: 'POST', headers: headers(provider), body: JSON.stringify(body),
@@ -75,13 +96,17 @@ export const openaiAdapter = {
     if (!ctype.includes('text/event-stream')) {
       // Some servers ignore `stream`; accept a regular JSON completion.
       const j = await res.json();
-      const text = j.choices?.[0]?.message?.content || '';
-      if (text) yield { type: 'text', text };
+      const msg = j.choices?.[0]?.message || {};
+      if (msg.content) yield { type: 'text', text: msg.content };
+      for (const [i, c] of (msg.tool_calls || []).entries()) {
+        yield { type: 'tool_call', id: c.id || 'call_' + i, name: c.function?.name, args: parseToolArgs(c.function?.arguments) };
+      }
       if (j.usage) yield { type: 'usage', usage: j.usage };
       yield { type: 'done', stopReason: j.choices?.[0]?.finish_reason || null };
       return;
     }
     let stopReason = null;
+    const calls = [];
     for await (const evt of readSse(res, signal)) {
       if (evt.data === '[DONE]') break;
       let j;
@@ -94,8 +119,19 @@ export const openaiAdapter = {
       const choice = j.choices?.[0];
       const delta = choice?.delta?.content;
       if (delta) yield { type: 'text', text: delta };
+      // Tool calls arrive in fragments keyed by index; arguments are concatenated JSON.
+      for (const tc of choice?.delta?.tool_calls || []) {
+        const i = tc.index ?? calls.length;
+        const acc = calls[i] || (calls[i] = { id: '', name: '', args: '' });
+        if (tc.id) acc.id = tc.id;
+        if (tc.function?.name) acc.name += tc.function.name;
+        if (tc.function?.arguments) acc.args += tc.function.arguments;
+      }
       if (choice?.finish_reason) stopReason = choice.finish_reason;
       if (j.usage) yield { type: 'usage', usage: j.usage };
+    }
+    for (const [i, c] of calls.entries()) {
+      if (c?.name) yield { type: 'tool_call', id: c.id || 'call_' + i, name: c.name, args: parseToolArgs(c.args) };
     }
     yield { type: 'done', stopReason };
   },

@@ -1,5 +1,5 @@
 // Versioned migrations. Each migration runs once and is recorded in `migrations`.
-import { TABLES, createTableSql, DEFAULT_ROLES } from './schema.js';
+import { TABLES, createTableSql, DEFAULT_ROLES, AGENT_TABLES, AGENT_COLUMNS } from './schema.js';
 
 export const MIGRATIONS = [
   {
@@ -33,6 +33,42 @@ export const MIGRATIONS = [
         for (const perm of role.permissions) {
           const has = await db.get('SELECT role_id FROM role_permissions WHERE role_id = ? AND permission = ?', [role.id, perm]);
           if (!has) await db.run('INSERT INTO role_permissions (role_id, permission) VALUES (?, ?)', [role.id, perm]);
+        }
+      }
+    },
+  },
+  {
+    id: '003_agent_platform',
+    description: 'Agent tools, workspaces, approvals, memory, notifications and AI development',
+    async up(db) {
+      // Fresh installs already have these from 001 (TABLES is current); upgrades get them here.
+      for (const table of TABLES.filter((t) => AGENT_TABLES.includes(t.name))) {
+        for (const sql of createTableSql(table, db.dialect)) {
+          try {
+            await db.exec(sql);
+          } catch (err) {
+            if (db.dialect === 'mysql' && err.errno === 1061) continue;
+            throw err;
+          }
+        }
+      }
+      const types = { id: 'VARCHAR(64)', text: db.dialect === 'mysql' ? 'LONGTEXT' : 'TEXT' };
+      for (const [table, column, type] of AGENT_COLUMNS) {
+        let exists = true;
+        try {
+          await db.get(`SELECT ${column} FROM ${table} WHERE 1 = 0`);
+        } catch {
+          exists = false;
+        }
+        if (!exists) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${types[type]}`);
+      }
+      // New permissions: administrators get everything, members get code workspaces.
+      const grants = { admin: ['code.use', 'agent.terminal'], member: ['code.use'] };
+      for (const [roleId, perms] of Object.entries(grants)) {
+        if (!(await db.get('SELECT id FROM roles WHERE id = ?', [roleId]))) continue;
+        for (const perm of perms) {
+          const has = await db.get('SELECT role_id FROM role_permissions WHERE role_id = ? AND permission = ?', [roleId, perm]);
+          if (!has) await db.run('INSERT INTO role_permissions (role_id, permission) VALUES (?, ?)', [roleId, perm]);
         }
       }
     },

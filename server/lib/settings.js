@@ -20,6 +20,13 @@ export const APP_SETTING_DEFAULTS = {
   max_context_messages: 40,
   auto_title_chats: true,
   allow_user_providers: false,
+  // Agent platform. The terminal is off until an administrator enables it.
+  agent_max_steps: 8,
+  agent_timeout_sec: 300,
+  terminal_enabled: false,
+  terminal_timeout_sec: 60,
+  terminal_allowlist: [],
+  web_fetch_enabled: true,
 };
 
 const cache = { app: null };
@@ -78,6 +85,8 @@ export const USER_SETTING_DEFAULTS = {
   export_format: 'markdown',
   upload_auto_parse: true,
   search_recent_enabled: true,
+  agent_tools_enabled: true,
+  memory_enabled: false,
 };
 
 export async function getUserSettings(userId) {

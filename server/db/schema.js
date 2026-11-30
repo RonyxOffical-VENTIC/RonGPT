@@ -154,6 +154,7 @@ export const TABLES = [
       col('project_id', 'id'),
       col('title', 'str', { notnull: true }),
       col('model_id', 'id'),
+      col('workspace_id', 'id'),
       col('pinned', 'bool', { notnull: true, default: 0 }),
       col('archived', 'bool', { notnull: true, default: 0 }),
       col('created_at', 'big', { notnull: true }),
@@ -177,6 +178,7 @@ export const TABLES = [
       col('feedback', 'int', { notnull: true, default: 0 }),
       col('feedback_note', 'text'),
       col('usage', 'text'),
+      col('tool_calls', 'text'),
       col('created_at', 'big', { notnull: true }),
       col('updated_at', 'big', { notnull: true }),
     ],
@@ -272,6 +274,117 @@ export const TABLES = [
     ],
     indexes: [['user_id', 'created_at'], ['project_id']],
   },
+  // ---- Agent platform (migration 003) ----
+  {
+    name: 'workspaces',
+    columns: [
+      col('id', 'id', { pk: true }),
+      col('user_id', 'id', { notnull: true, ref: 'users', onDelete: 'CASCADE' }),
+      col('name', 'str', { notnull: true }),
+      col('description', 'text'),
+      col('created_at', 'big', { notnull: true }),
+      col('updated_at', 'big', { notnull: true }),
+    ],
+    indexes: [['user_id', 'updated_at']],
+  },
+  {
+    name: 'agent_runs',
+    columns: [
+      col('id', 'id', { pk: true }),
+      col('user_id', 'id', { notnull: true, ref: 'users', onDelete: 'CASCADE' }),
+      col('conversation_id', 'id', { ref: 'conversations', onDelete: 'CASCADE' }),
+      col('message_id', 'id'),
+      col('workspace_id', 'id'),
+      col('model_id', 'id'),
+      col('status', 'id', { notnull: true, default: "'running'" }),
+      col('steps', 'int', { notnull: true, default: 0 }),
+      col('tool_calls', 'int', { notnull: true, default: 0 }),
+      col('tools_used', 'text'),
+      col('error', 'text'),
+      col('started_at', 'big', { notnull: true }),
+      col('finished_at', 'big'),
+    ],
+    indexes: [['user_id', 'started_at']],
+  },
+  {
+    name: 'agent_approvals',
+    columns: [
+      col('id', 'id', { pk: true }),
+      col('user_id', 'id', { notnull: true, ref: 'users', onDelete: 'CASCADE' }),
+      col('conversation_id', 'id', { notnull: true, ref: 'conversations', onDelete: 'CASCADE' }),
+      col('message_id', 'id', { notnull: true }),
+      col('tool_call_id', 'str', { notnull: true }),
+      col('tool', 'id', { notnull: true }),
+      col('args', 'text'),
+      col('status', 'id', { notnull: true, default: "'pending'" }),
+      col('created_at', 'big', { notnull: true }),
+      col('expires_at', 'big', { notnull: true }),
+      col('decided_at', 'big'),
+    ],
+    indexes: [['user_id', 'status'], ['message_id']],
+  },
+  {
+    name: 'notifications',
+    columns: [
+      col('id', 'id', { pk: true }),
+      col('user_id', 'id', { notnull: true, ref: 'users', onDelete: 'CASCADE' }),
+      col('type', 'id', { notnull: true }),
+      col('title', 'str', { notnull: true }),
+      col('body', 'text'),
+      col('link', 'str'),
+      col('read_at', 'big'),
+      col('created_at', 'big', { notnull: true }),
+    ],
+    indexes: [['user_id', 'created_at']],
+  },
+  {
+    name: 'memories',
+    columns: [
+      col('id', 'id', { pk: true }),
+      col('user_id', 'id', { notnull: true, ref: 'users', onDelete: 'CASCADE' }),
+      col('scope', 'id', { notnull: true, default: "'user'" }),
+      col('project_id', 'id'),
+      col('category', 'id', { notnull: true, default: "'general'" }),
+      col('content', 'text', { notnull: true }),
+      col('source_conversation_id', 'id'),
+      col('created_at', 'big', { notnull: true }),
+      col('updated_at', 'big', { notnull: true }),
+    ],
+    indexes: [['user_id', 'updated_at']],
+  },
+  {
+    name: 'ai_datasets',
+    columns: [
+      col('id', 'id', { pk: true }),
+      col('name', 'str', { notnull: true }),
+      col('description', 'text'),
+      col('version', 'int', { notnull: true, default: 1 }),
+      col('format', 'id', { notnull: true }),
+      col('file_id', 'id'),
+      col('file_name', 'str'),
+      col('size', 'big', { notnull: true, default: 0 }),
+      col('row_count', 'int', { notnull: true, default: 0 }),
+      col('status', 'id', { notnull: true }),
+      col('validation', 'text'),
+      col('created_by', 'id'),
+      col('created_at', 'big', { notnull: true }),
+    ],
+    indexes: [['name', 'version']],
+  },
+  {
+    name: 'ai_dev_models',
+    columns: [
+      col('id', 'id', { pk: true }),
+      col('name', 'str', { notnull: true }),
+      col('base_model_id', 'id'),
+      col('dataset_id', 'id'),
+      col('status', 'id', { notnull: true, default: "'registered'" }),
+      col('notes', 'text'),
+      col('created_by', 'id'),
+      col('created_at', 'big', { notnull: true }),
+      col('updated_at', 'big', { notnull: true }),
+    ],
+  },
   {
     name: 'audit_logs',
     columns: [
@@ -315,15 +428,19 @@ export function createTableSql(table, dialect) {
 }
 
 export const PERMISSIONS = [
-  'chat.use', 'documents.use', 'tables.use', 'artifacts.use', 'projects.use', 'files.use',
+  'chat.use', 'documents.use', 'tables.use', 'artifacts.use', 'projects.use', 'files.use', 'code.use', 'agent.terminal',
   'admin.access', 'admin.users', 'admin.providers', 'admin.settings', 'admin.logs',
 ];
+
+// Tables and columns added after the first release (created by migration 003).
+export const AGENT_TABLES = ['workspaces', 'agent_runs', 'agent_approvals', 'notifications', 'memories', 'ai_datasets', 'ai_dev_models'];
+export const AGENT_COLUMNS = [['conversations', 'workspace_id', 'id'], ['messages', 'tool_calls', 'text']];
 
 export const DEFAULT_ROLES = [
   { id: 'admin', name: 'Administrator', description: 'Full access including administration.', permissions: PERMISSIONS },
   {
     id: 'member', name: 'Member', description: 'Standard access to the workspace.',
-    permissions: ['chat.use', 'documents.use', 'tables.use', 'artifacts.use', 'projects.use', 'files.use'],
+    permissions: ['chat.use', 'documents.use', 'tables.use', 'artifacts.use', 'projects.use', 'files.use', 'code.use'],
   },
   {
     id: 'viewer', name: 'Restricted', description: 'Workspace access without chat or AI features.',

@@ -1,5 +1,7 @@
 // Export and deletion of a user's data.
 import fs from 'node:fs';
+import path from 'node:path';
+import { workspacesDir } from '../ai/tools/workspace.js';
 import { db } from '../db/index.js';
 import { storedPath } from '../files/storage.js';
 import { parseJson } from './http.js';
@@ -13,7 +15,8 @@ export async function deleteUserFiles(userId) {
 export async function deleteUserData(userId, { keepAccount = false } = {}) {
   await deleteUserFiles(userId);
   // Child rows (messages, versions, table data) cascade via foreign keys.
-  const content = ['conversations', 'documents', 'data_tables', 'artifacts', 'projects'];
+  fs.rmSync(path.join(workspacesDir(), userId), { recursive: true, force: true, maxRetries: 3 });
+  const content = ['agent_runs', 'agent_approvals', 'notifications', 'memories', 'conversations', 'workspaces', 'documents', 'data_tables', 'artifacts', 'projects'];
   const account = keepAccount ? [] : ['user_settings', 'sessions', 'password_resets'];
   for (const t of [...content, ...account]) {
     await db().run(`DELETE FROM ${t} WHERE user_id = ?`, [userId]);
@@ -47,5 +50,7 @@ export async function exportUserData(user) {
     tables,
     artifacts,
     files: await d.all('SELECT id, project_id, name, mime, size, category, parse_status, created_at FROM files WHERE user_id = ?', [uid]),
+    memories: await d.all('SELECT id, scope, project_id, category, content, created_at, updated_at FROM memories WHERE user_id = ?', [uid]),
+    workspaces: await d.all('SELECT id, name, description, created_at, updated_at FROM workspaces WHERE user_id = ?', [uid]),
   };
 }

@@ -21,6 +21,8 @@ const Files = lazy(() => import('./pages/Files.jsx'));
 const SearchPage = lazy(() => import('./pages/Search.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
+const Code = lazy(() => import('./pages/Code.jsx'));
+const Runs = lazy(() => import('./pages/Runs.jsx'));
 
 function FullScreenLoader() {
   return (
@@ -103,6 +105,9 @@ function Shell() {
             <Route path="/artifacts" element={<RequirePerm perm="artifacts.use"><Artifacts /></RequirePerm>} />
             <Route path="/artifacts/:id" element={<RequirePerm perm="artifacts.use"><ArtifactEditor /></RequirePerm>} />
             <Route path="/files" element={<RequirePerm perm="files.use"><Files /></RequirePerm>} />
+            <Route path="/code" element={<RequirePerm perm="code.use"><Code /></RequirePerm>} />
+            <Route path="/code/:id" element={<RequirePerm perm="code.use"><Code /></RequirePerm>} />
+            <Route path="/runs" element={<RequirePerm perm="chat.use"><Runs /></RequirePerm>} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/:section" element={<Settings />} />

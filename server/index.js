@@ -21,6 +21,9 @@ import { filesRouter } from './routes/files.js';
 import { searchRouter } from './routes/search.js';
 import { adminRouter } from './routes/admin.js';
 import { aiRouter } from './routes/ai.js';
+import { workspacesRouter } from './routes/workspaces.js';
+import { agentRouter, notificationsRouter, memoriesRouter } from './routes/agent.js';
+import { aiDevRouter } from './routes/aidev.js';
 import { sandboxRouter } from './sandbox.js';
 import { desktopRouter } from './desktop.js';
 
@@ -50,6 +53,11 @@ async function startInstalled() {
     "UPDATE messages SET status = 'error', error = ? WHERE status = 'streaming'",
     ['The server restarted before this reply finished.'],
   );
+  await database.run("UPDATE agent_runs SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'",
+    ['The server restarted before this run finished.', Date.now()]);
+  await database.run("UPDATE messages SET status = 'error', error = ? WHERE status = 'awaiting_approval' AND id IN (SELECT message_id FROM agent_approvals WHERE status = 'pending' AND expires_at < ?)",
+    ['The approval requests for this reply expired.', Date.now()]);
+  await database.run("UPDATE agent_approvals SET status = 'expired', decided_at = ? WHERE status = 'pending' AND expires_at < ?", [Date.now(), Date.now()]);
   // Periodically remove expired sessions.
   setInterval(() => {
     if (hasDb()) db().run('DELETE FROM sessions WHERE expires_at < ?', [Date.now()]).catch(() => {});
@@ -106,6 +114,7 @@ app.use('/api/auth', authRouter());
 app.use('/api/account', accountRouter());
 app.use('/api/models', modelsRouter());
 app.use('/api/admin/providers', requireAuth, providersAdminRouter());
+app.use('/api/admin/ai-dev', requireAuth, aiDevRouter());
 app.use('/api/admin', requireAuth, adminRouter());
 app.use('/api/conversations', requireAuth, conversationsRouter());
 app.use('/api/projects', requireAuth, projectsRouter());
@@ -115,6 +124,10 @@ app.use('/api/artifacts', requireAuth, artifactsRouter());
 app.use('/api/files', requireAuth, filesRouter());
 app.use('/api/search', searchRouter());
 app.use('/api/ai', aiRouter());
+app.use('/api/workspaces', requireAuth, workspacesRouter());
+app.use('/api/agent', requireAuth, agentRouter());
+app.use('/api/notifications', requireAuth, notificationsRouter());
+app.use('/api/memories', requireAuth, memoriesRouter());
 
 app.use('/api', (req, res, next) => next(new HttpError(404, tr('Endpoint not found.'))));
 

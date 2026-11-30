@@ -213,6 +213,9 @@ export function adminRouter() {
       password_min_length: v.int({ min: 8, max: 128 }), max_upload_mb: v.int({ min: 1, max: 1024 }),
       store_ip_addresses: v.bool(), activity_logging: v.bool(), global_system_prompt: v.text({ max: 50_000 }),
       max_context_messages: v.int({ min: 2, max: 500 }), auto_title_chats: v.bool(),
+      agent_max_steps: v.int({ min: 1, max: 50 }), agent_timeout_sec: v.int({ min: 10, max: 3600 }),
+      terminal_enabled: v.bool(), terminal_timeout_sec: v.int({ min: 5, max: 600 }), web_fetch_enabled: v.bool(),
+      terminal_allowlist: v.array({ of: (x) => (typeof x === 'string' && x.trim() && x.length <= 200 ? [x.trim()] : [undefined, tr('Invalid allowlist entry.')]), max: 100 }),
     });
     if (input.timezone) {
       try {
@@ -225,6 +228,7 @@ export function adminRouter() {
     const patch = Object.fromEntries(Object.entries(input).filter(([k]) => k in APP_SETTING_DEFAULTS));
     const next = await updateAppSettings(patch);
     await audit(req, 'admin.settings_updated', { details: Object.keys(patch) });
+    if ('terminal_enabled' in patch) await audit(req, `admin.terminal_${patch.terminal_enabled ? 'enabled' : 'disabled'}`, { level: 'warn' });
     res.json(next);
   }));
 

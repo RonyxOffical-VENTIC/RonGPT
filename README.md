@@ -103,7 +103,35 @@ To support another protocol, add an adapter in `server/ai/adapters/` that implem
 - **Files:** upload, drag/drop, preview (images, PDF, text), download, rename, move, re-extract, storage overview, and attach to chat. Text, Markdown, CSV, JSON, HTML and source code are read for AI context. PDF/DOCX/XLSX are stored but marked as *not readable*, because no parser is installed. Executables are blocked.
 - **Search:** global search across all content, with filters, a command palette (Ctrl K) and recent searches.
 - **Settings:** general, AI, personalization, chats, projects, documents, files, privacy (export, deletion), security (password, sessions), account and about.
-- **Admin:** overview with live counts, database, storage, system and installation status; users (create, roles, disable, reset links, revoke sessions, delete); a role and permission matrix; AI providers; configuration; security policy; and audit and system logs.
+- **Admin:** overview with live counts, database, storage, system and installation status; users (create, roles, disable, reset links, revoke sessions, delete); a role and permission matrix; AI providers; agent & tools; RonGPT AI Development; configuration; security policy; and audit and system logs.
+- **Agent:** tool calling, approvals, code workspaces, web fetch, memory, run history and notifications (see below).
+
+## Agent platform (RonGPT Core)
+
+When a model has the **Tool calling** capability (set it under **Admin → AI providers → model**), chat replies run through an agent loop in `server/ai/agent.js`: the model may request tools, the server checks and executes them, appends the results and calls the model again until it answers without a tool call. Models without the capability never receive tools.
+
+- **Tools** are registered in `server/ai/tools/` with a JSON input schema, a permission, a risk level (`safe` or `approval`), a timeout and an availability check. Both adapters (OpenAI-compatible and Anthropic) send tool definitions and parse streamed tool calls.
+- **Limits:** maximum steps per reply and a wall-clock limit (**Admin → Agent & tools**). Stopping the reply aborts the loop.
+- **Approvals:** `delete_file`, `git_commit` and `run_command` (unless the command matches the allowlist) pause the reply. The chat shows an approval card; `POST /api/agent/approvals/:id` with `approve` or `deny` decides, then the reply continues (`POST /api/conversations/:id/messages/:mid/continue`). The tool is re-checked against permissions and settings at execution time. Requests expire after 24 hours and are cancelled when you send a new message.
+- **Prompt injection:** tool output (web pages, files, command output) is marked as untrusted, and the system prompt tells the model not to follow instructions in it. Permissions and approvals are enforced by the server, not the model.
+- **History:** tool steps are stored with the assistant message (`messages.tool_calls`), so reloading, regenerating and continuing keep the full tool context. **Agent runs** lists every run; the bell in the sidebar shows notifications for finished and failed runs and for pending approvals.
+
+### Code workspaces
+
+**Code** (permission `code.use`) manages per-user workspaces in `<data>/workspaces/<user>/<workspace>`. The page has a file tree, an editor, a terminal, a Git panel and an agent chat bound to the workspace.
+
+- File tools: `list_files`, `read_file`, `write_file`, `edit_file` (exact search/replace), `delete_file` (approval), `search_files`. Every path is resolved and checked with `realpath` against the workspace root; `..`, absolute paths and links pointing outside are rejected. Files inside `.git` can't be changed with file tools.
+- Git (`git_status`, `git_diff`, `git_log`, `git_commit` with approval) uses the Git CLI with hooks disabled and `GIT_CEILING_DIRECTORIES`, so it never touches an enclosing repository. If Git isn't installed, the page says so.
+- **Terminal / `run_command`** is **off by default**. An administrator enables it under **Admin → Agent & tools**; users also need the `agent.terminal` permission. Commands run in the workspace folder with a time limit (the whole process tree is killed) and with secret-looking variables removed from the environment. This is **not** an operating-system sandbox: only enable it for trusted users, ideally with RonGPT running as an unprivileged account or in a container.
+
+### Web fetch and memory
+
+- `web_fetch` (toggle in **Admin → Agent & tools**) fetches http/https pages only. Every hostname, including redirect targets (max. 3), is resolved and rejected if it points to a private, loopback, link-local or reserved address; the check runs inside the socket's DNS lookup, so the validated address is the one connected to. Responses are limited in size and time and converted from HTML to text.
+- **Memory** (**Settings → Memory & agent**, off by default): saved facts are ranked by keyword overlap with your message and the top entries are added to the system prompt. The agent can use `remember` and `search_memory` only while memory is on. You can list, add, edit and delete memories.
+
+### RonGPT AI Development (admin)
+
+**Admin → RonGPT AI Development** validates and versions datasets from uploaded JSONL or CSV files (row count, columns, per-line errors) and keeps a model registry that points at configured provider models. Training needs a GPU worker, which RonGPT does not include; the page says so and never starts or simulates a training job.
 
 ## Security
 
@@ -132,8 +160,10 @@ server/            Express API
   index.js         entry point (installer mode → application mode)
   installer/       requirement checks and installation routes
   db/              adapter (SQLite/PostgreSQL/MySQL), schema, migrations
-  ai/              provider registry, protocol adapters, context building
-  routes/          auth, conversations, providers, workspace, files, search, admin, ai
+  ai/              provider registry, protocol adapters, context building, agent loop
+  ai/tools/        tool registry and tools (workspace files, terminal, git, web, memory)
+  routes/          auth, conversations, providers, workspace, files, search, admin, ai,
+                   workspaces (Code), agent (approvals, runs, notifications, memory), aidev
   sandbox.js       isolated artifact runtime
 client/            React + Vite UI
 scripts/           dev runner, installer reset

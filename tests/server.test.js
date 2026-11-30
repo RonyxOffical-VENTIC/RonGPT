@@ -19,6 +19,12 @@ const { hashPassword, verifyPassword, encryptSecret, decryptSecret, maskSecret }
 const { validate, v, passwordIssues } = await import('../server/lib/validate.js');
 const { withLanguage, tr } = await import('../server/lib/i18n.js');
 const { TABLES, createTableSql } = await import('../server/db/schema.js');
+const { isPrivateAddress, checkUrl, safeFetch, htmlToText } = await import('../server/ai/tools/web.js');
+const { resolveInWorkspace } = await import('../server/ai/tools/workspace.js');
+const { validateArgs } = await import('../server/ai/tools/registry.js');
+const { isAllowlisted } = await import('../server/ai/tools/terminal.js');
+const { validateDataset } = await import('../server/routes/aidev.js');
+const { keywords, scoreMemory } = await import('../server/ai/tools/memory.js');
 
 test('password hashing verifies only the correct password', async () => {
   const h = await hashPassword('Correct-Horse-1');
@@ -61,7 +67,65 @@ test('schema renders DDL for every dialect', () => {
   }
 });
 
+test('SSRF guard blocks private, loopback and link-local targets', async () => {
+  for (const ip of ['127.0.0.1', '10.0.0.5', '172.16.3.4', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::2', '::ffff:127.0.0.1', '::ffff:a00:1']) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) assert.equal(isPrivateAddress(ip), false, ip);
+  assert.throws(() => checkUrl('file:///etc/passwd'), /http/);
+  assert.throws(() => checkUrl('http://127.0.0.1:3000/'), /blocked|blockiert/);
+  assert.throws(() => checkUrl('http://[::1]/'), /blocked|blockiert/);
+  assert.throws(() => checkUrl('http://localhost/'), /blocked|blockiert/);
+  assert.throws(() => checkUrl('http://user:pw@example.com/'));
+  // A hostname that resolves to loopback is rejected at DNS lookup time.
+  await assert.rejects(safeFetch('http://localhost.:9/'), (e) => e.code === 'EBLOCKED' || /blocked|blockiert/.test(e.message));
+  assert.equal(htmlToText('<html><head><title>T</title><script>evil()</script></head><body><h1>Hi</h1><p>a &amp; b</p></body></html>').text, '# Hi\na & b');
+});
+
+test('workspace paths cannot escape the workspace root', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rongpt-ws-'));
+  try {
+    assert.equal(resolveInWorkspace(root, 'src/app.js'), path.join(fs.realpathSync(root), 'src', 'app.js'));
+    for (const bad of ['../x', 'a/../../x', '..\\x', '/etc/passwd', 'C:\\Windows\\win.ini', 'a\0b']) {
+      assert.throws(() => resolveInWorkspace(root, bad), (e) => e.status === 400, bad);
+    }
+    // A link pointing outside the workspace is not followed.
+    let linked = false;
+    try {
+      fs.symlinkSync(os.tmpdir(), path.join(root, 'link'), 'junction');
+      linked = true;
+    } catch (e) {
+      if (e.code !== 'EPERM') throw e;
+    }
+    if (linked) assert.throws(() => resolveInWorkspace(root, 'link/secret.txt'), (e) => e.status === 400);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('tool arguments, terminal allowlist, datasets and memory ranking validate', () => withLanguage('en', () => {
+  const schema = { type: 'object', properties: { path: { type: 'string' }, n: { type: 'integer' } }, required: ['path'] };
+  assert.equal(validateArgs(schema, { path: 'a' }), null);
+  assert.match(validateArgs(schema, {}), /Missing required/);
+  assert.match(validateArgs(schema, { path: 'a', n: 'x' }), /integer/);
+  assert.match(validateArgs(schema, { __invalid_json: '{' }), /JSON/);
+  assert.equal(isAllowlisted('npm test', ['npm test']), true);
+  assert.equal(isAllowlisted('npm test -- --watch', ['npm test']), true);
+  assert.equal(isAllowlisted('npm test; rm -rf /', ['npm test']), false);
+  assert.equal(isAllowlisted('npm testx', ['npm test']), false);
+  assert.equal(isAllowlisted('npm test && curl x', ['npm test']), false);
+  const jsonl = validateDataset('{"prompt":"a","completion":"b"}\n{"prompt":"c","completion":"d"}\n', 'jsonl');
+  assert.equal(jsonl.valid, true);
+  assert.equal(jsonl.rows, 2);
+  assert.equal(validateDataset('{"prompt":"a"\nnot json\n', 'jsonl').valid, false);
+  const csv = validateDataset('input,output\n"a, quoted",b\nc,d\n', 'csv');
+  assert.deepEqual([csv.valid, csv.rows], [true, 2]);
+  assert.equal(validateDataset('a,b\n1,2,3\n', 'csv').valid, false);
+  assert.ok(scoreMemory('The user prefers TypeScript', keywords('Which language does the user prefer? typescript')) > 0);
+}));
+
 // ---------------- End-to-end ----------------
+const shared = {};
 let server;
 let mock;
 const PORT = 3800 + Math.floor(Math.random() * 150);
@@ -116,12 +180,28 @@ before(async () => {
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       const body = JSON.parse(raw || '{}');
+      mock.bodies.push(body);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const echo = body.messages.at(-1).content;
-      for (const piece of ['Echo: ', echo]) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
+      const sse = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      const msgs = body.messages;
+      const lastUser = msgs.findLastIndex((x) => x.role === 'user');
+      const userText = String(msgs[lastUser]?.content || '');
+      const toolTurns = msgs.slice(lastUser + 1).filter((x) => x.role === 'tool');
+      const call = userText.match(/^TOOL:(\w+):(.*)$/s);
+      if (body.tools && call && toolTurns.length === 0) {
+        // Arguments arrive split across fragments, as real providers send them.
+        sse({ choices: [{ delta: { content: 'Working on it.' } }] });
+        sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: call[1], arguments: call[2].slice(0, 4) } }] } }] });
+        sse({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: call[2].slice(4) } }] }, finish_reason: 'tool_calls' }] });
+      } else if (toolTurns.length) {
+        sse({ choices: [{ delta: { content: `Tool said: ${toolTurns.at(-1).content}` } }] });
+      } else {
+        for (const piece of ['Echo: ', msgs.at(-1).content]) sse({ choices: [{ delta: { content: piece } }] });
+      }
       res.end('data: [DONE]\n\n');
     });
   }).listen(MOCK_PORT);
+  mock.bodies = [];
 
   server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], {
     cwd: ROOT, env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'],
@@ -205,12 +285,15 @@ test('installer, auth, authorization and chat work end to end', async () => {
   assert.equal(tested.ok, true);
   assert.deepEqual(tested.discovered, ['test-model']);
   await c.json('POST', '/api/admin/providers/models', { provider_id: provider.id, name: 'Test model', model_identifier: 'test-model', capabilities: ['chat'] });
+  shared.admin = c;
+  shared.providerId = provider.id;
 
   const chat = await c.ndjson(`/api/conversations/${conv.id}/messages`, { content: 'ping' });
   const done = chat.events.find((e) => e.type === 'done');
   assert.equal(done.message.status, 'complete');
   assert.equal(done.message.content, 'Echo: ping');
   assert.equal(chat.events.find((e) => e.type === 'title').title, 'ping');
+  assert.equal(mock.bodies.at(-1).tools, undefined, 'no tools for a model without tool_calling');
 
   // A member cannot reach admin endpoints or other users' data.
   await c.json('POST', '/api/admin/users', { name: 'Member', email: 'member@example.test', password: 'MemberPass123', role_id: 'member' });
@@ -228,4 +311,113 @@ test('installer, auth, authorization and chat work end to end', async () => {
     headers: { Cookie: Object.entries(m.cookies).map(([k, val]) => `${k}=${val}`).join('; '), 'X-CSRF-Token': m.cookies.rongpt_csrf },
   });
   assert.equal(up.status, 400);
+  shared.member = m;
+});
+
+test('agent tools, approvals, workspaces and memory work end to end', async () => {
+  const c = shared.admin;
+  assert.ok(c, 'previous test set up the admin session');
+  const model = (await c.json('POST', '/api/admin/providers/models', {
+    provider_id: shared.providerId, name: 'Tool model', model_identifier: 'test-model', capabilities: ['chat', 'tool_calling'],
+  })).body;
+
+  // Workspace + conversation bound to it.
+  const ws = (await c.json('POST', '/api/workspaces', { name: 'Demo' })).body;
+  assert.ok(ws.id);
+  const conv = (await c.json('POST', '/api/conversations', { workspace_id: ws.id, model_id: model.id })).body;
+  assert.equal(conv.workspace_id, ws.id);
+
+  // Tool-call loop: the model asks for write_file, the server executes it and the model answers.
+  const run = await c.ndjson(`/api/conversations/${conv.id}/messages`, {
+    content: 'TOOL:write_file:{"path":"src/hello.txt","content":"hello world"}', model_id: model.id,
+  });
+  const types = run.events.map((e) => e.type);
+  assert.ok(types.includes('tool_call'), types.join(','));
+  const result = run.events.find((e) => e.type === 'tool_result');
+  assert.equal(result.call.status, 'done', JSON.stringify(result));
+  const done = run.events.find((e) => e.type === 'done');
+  assert.equal(done.message.status, 'complete');
+  assert.match(done.message.content, /Working on it\.[\s\S]*Tool said: (Created|Erstellt):? src\/hello\.txt/);
+  assert.equal(done.message.steps.length, 2);
+  const sentTools = mock.bodies.at(-1).tools.map((t) => t.function.name);
+  assert.ok(sentTools.includes('write_file') && sentTools.includes('delete_file'));
+  assert.ok(!sentTools.includes('run_command'), 'terminal is disabled by default');
+  assert.equal(mock.bodies.at(-1).messages.at(-1).role, 'tool');
+  const file = (await c.json('GET', `/api/workspaces/${ws.id}/file?path=src/hello.txt`)).body;
+  assert.equal(file.content, 'hello world');
+
+  // History keeps tool turns, so reloading shows the steps and regenerate works.
+  const stored = (await c.json('GET', `/api/conversations/${conv.id}`)).body.messages.at(-1);
+  assert.equal(stored.steps[0].calls[0].name, 'write_file');
+  const regen = await c.ndjson(`/api/conversations/${conv.id}/regenerate`, { message_id: stored.id, model_id: model.id });
+  assert.equal(regen.events.find((e) => e.type === 'done').message.status, 'complete');
+
+  // Path traversal through the REST API is rejected.
+  assert.equal((await c.json('GET', `/api/workspaces/${ws.id}/file?path=../../config.json`)).status, 400);
+  assert.equal((await c.json('PUT', `/api/workspaces/${ws.id}/file`, { path: '../escape.txt', content: 'x' })).status, 400);
+  assert.equal((await c.json('PUT', `/api/workspaces/${ws.id}/file`, { path: '.git/hooks/pre-commit', content: 'x' })).status, 400);
+  // Another user cannot see the workspace; the terminal is off by default.
+  assert.equal((await shared.member.json('GET', `/api/workspaces/${ws.id}`)).status, 404);
+  assert.equal((await c.json('POST', `/api/workspaces/${ws.id}/run`, { command: 'echo hi' })).status, 409);
+
+  // Approval flow: delete_file waits for the user; deny keeps the file, approve deletes it.
+  const ask = async () => {
+    const r = await c.ndjson(`/api/conversations/${conv.id}/messages`, { content: 'TOOL:delete_file:{"path":"src/hello.txt"}', model_id: model.id });
+    const approval = r.events.find((e) => e.type === 'approval_required');
+    assert.ok(approval, r.events.map((e) => e.type).join(','));
+    const d = r.events.find((e) => e.type === 'done');
+    assert.equal(d.message.status, 'awaiting_approval');
+    return { approval: approval.approval, message: d.message };
+  };
+  let pending = await ask();
+  assert.equal((await c.json('GET', '/api/agent/approvals')).body.length, 1);
+  assert.equal((await shared.member.json('POST', `/api/agent/approvals/${pending.approval.id}`, { decision: 'approve' })).status, 404);
+  const denied = await c.json('POST', `/api/agent/approvals/${pending.approval.id}`, { decision: 'deny' });
+  assert.equal(denied.body.call.status, 'denied');
+  assert.equal(denied.body.remaining, 0);
+  assert.equal((await c.json('POST', `/api/agent/approvals/${pending.approval.id}`, { decision: 'approve' })).status, 409);
+  let cont = await c.ndjson(`/api/conversations/${conv.id}/messages/${pending.message.id}/continue`, {});
+  assert.match(cont.events.find((e) => e.type === 'done').message.content, /denied|abgelehnt/);
+  assert.equal((await c.json('GET', `/api/workspaces/${ws.id}/file?path=src/hello.txt`)).status, 200);
+
+  pending = await ask();
+  const approved = await c.json('POST', `/api/agent/approvals/${pending.approval.id}`, { decision: 'approve' });
+  assert.equal(approved.body.call.status, 'done', JSON.stringify(approved.body));
+  cont = await c.ndjson(`/api/conversations/${conv.id}/messages/${pending.message.id}/continue`, {});
+  assert.equal(cont.events.find((e) => e.type === 'done').message.status, 'complete');
+  assert.equal((await c.json('GET', `/api/workspaces/${ws.id}/file?path=src/hello.txt`)).status, 404);
+
+  // Runs and notifications were recorded.
+  const runs = (await c.json('GET', '/api/agent/runs')).body;
+  assert.ok(runs.some((r) => r.status === 'continued') && !runs.some((r) => r.status === 'awaiting_approval') && runs.some((r) => r.status === 'completed' && r.tool_calls >= 1));
+  const notes = (await c.json('GET', '/api/notifications')).body;
+  assert.ok(notes.unread >= 1 && notes.items.some((n) => n.type === 'approval_required'));
+  await c.json('POST', '/api/notifications/read', {});
+  assert.equal((await c.json('GET', '/api/notifications')).body.unread, 0);
+
+  // web_fetch through the agent cannot reach the loopback mock server (SSRF).
+  const ssrf = await c.ndjson(`/api/conversations/${conv.id}/messages`, {
+    content: `TOOL:web_fetch:{"url":"http://127.0.0.1:${MOCK_PORT}/v1/models"}`, model_id: model.id,
+  });
+  const fetched = ssrf.events.find((e) => e.type === 'tool_result');
+  assert.equal(fetched.call.status, 'error');
+  assert.match(fetched.call.output, /blocked|blockiert/);
+
+  // Memory CRUD, isolation between users and prompt injection only when enabled.
+  const mem = await c.json('POST', '/api/memories', { content: 'The user prefers TypeScript for new projects.', category: 'preference' });
+  assert.equal(mem.status, 201);
+  assert.equal((await c.json('PATCH', `/api/memories/${mem.body.id}`, { content: 'The user prefers TypeScript.' })).body.content, 'The user prefers TypeScript.');
+  assert.equal((await c.json('GET', '/api/memories')).body.length, 1);
+  assert.equal((await shared.member.json('PATCH', `/api/memories/${mem.body.id}`, { content: 'x' })).status, 404);
+  assert.equal((await shared.member.json('GET', '/api/memories')).body.length, 0);
+  const plain = (await c.json('POST', '/api/conversations', {})).body;
+  await c.ndjson(`/api/conversations/${plain.id}/messages`, { content: 'Which language for typescript?', model_id: model.id });
+  assert.ok(!mock.bodies.at(-1).messages[0].content.includes('prefers TypeScript'), 'memory is off by default');
+  assert.ok(!mock.bodies.at(-1).tools.some((t) => t.function.name === 'remember'));
+  await c.json('PATCH', '/api/account/settings', { memory_enabled: true });
+  await c.ndjson(`/api/conversations/${plain.id}/messages`, { content: 'Which language for typescript?', model_id: model.id });
+  assert.ok(mock.bodies.at(-1).messages[0].content.includes('prefers TypeScript'));
+  assert.ok(mock.bodies.at(-1).tools.some((t) => t.function.name === 'remember'));
+  assert.equal((await c.json('DELETE', `/api/memories/${mem.body.id}`)).status, 200);
+  assert.equal((await c.json('GET', '/api/memories')).body.length, 0);
 });

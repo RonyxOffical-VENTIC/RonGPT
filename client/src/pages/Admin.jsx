@@ -11,10 +11,12 @@ import {
   Switch, cx, useDialog, useToast,
 } from '../components/ui.jsx';
 import AiManagement from '../components/AiManagement.jsx';
+import { AgentConfig, AiDevelopment } from '../components/AgentAdmin.jsx';
 import { t, tk } from '../i18n/index.js';
 const SECTIONS = [
   ['overview', tk('Overview'), 'activity', 'admin.access'], ['users', tk('Users'), 'users', 'admin.users'], ['roles', tk('Roles'), 'key', 'admin.access'],
-  ['ai', tk('AI providers'), 'cpu', 'admin.providers'], ['settings', tk('Configuration'), 'settings', 'admin.settings'],
+  ['ai', tk('AI providers'), 'cpu', 'admin.providers'], ['agent', tk('Agent & tools'), 'tool', 'admin.settings'],
+  ['aidev', tk('RonGPT AI Development'), 'flask', 'admin.providers'], ['settings', tk('Configuration'), 'settings', 'admin.settings'],
   ['security', tk('Security'), 'lock', 'admin.settings'], ['logs', tk('Logs'), 'history', 'admin.logs'],
 ];
 
@@ -248,6 +250,7 @@ function Roles() {
   if (!data) return <SkeletonList />;
   const LABELS = {
     'chat.use': t('Chat & AI actions'), 'documents.use': t('Documents'), 'tables.use': t('Tables'), 'artifacts.use': t('Artifacts'), 'projects.use': t('Projects'), 'files.use': t('Files'),
+    'code.use': t('Code workspaces'), 'agent.terminal': t('Run commands'),
     'admin.access': t('Admin dashboard'), 'admin.users': t('Manage users & roles'), 'admin.providers': t('Manage AI providers'), 'admin.settings': t('Application configuration'), 'admin.logs': t('View logs'),
   };
   const toggle = async (role, perm, on) => {
@@ -408,7 +411,7 @@ export default function Admin() {
   const visible = SECTIONS.filter(([, , , perm]) => can(perm));
   const current = visible.find(([k]) => k === section) || visible[0];
   const views = {
-    overview: <Overview />, users: <Users />, roles: <Roles />, ai: <AiManagement />, settings: <AppConfig />, security: <AppConfig security />, logs: <Logs />,
+    overview: <Overview />, users: <Users />, roles: <Roles />, ai: <AiManagement />, agent: <AgentConfig />, aidev: <AiDevelopment />, settings: <AppConfig />, security: <AppConfig security />, logs: <Logs />,
   };
   return (
     <div className="page">

@@ -74,11 +74,15 @@ export async function resolveModel(modelId, userDefaultId) {
   };
 }
 
-export async function* streamCompletion({ resolved, messages, system, signal, maxTokens }) {
+export function supportsTools(model) {
+  return Array.isArray(model?.capabilities) && model.capabilities.includes('tool_calling');
+}
+
+export async function* streamCompletion({ resolved, messages, system, signal, maxTokens, tools }) {
   const { model, provider, adapter } = resolved;
   const temperature = model.config?.temperature ?? null;
   yield* adapter.streamChat({
-    provider, model, messages, system, signal, temperature,
+    provider, model, messages, system, signal, temperature, tools: tools?.length ? tools : undefined,
     maxTokens: maxTokens || model.max_output_tokens || null,
   });
 }

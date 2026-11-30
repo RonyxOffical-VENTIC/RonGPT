@@ -8,19 +8,28 @@ import { requirePermission } from '../middleware/auth.js';
 import { getAppSettings, getUserSettings } from '../lib/settings.js';
 import { resolveModel, streamCompletion } from '../ai/registry.js';
 import { buildHistory, buildSystemPrompt } from '../ai/context.js';
+import {
+  availableTools, cancelPendingApprovals, joinText, notify, publicCall, runAgentLoop, supportsTools, toolContext,
+} from '../ai/agent.js';
 import { audit, systemLog } from '../lib/log.js';
 import { tr } from '../lib/i18n.js';
 
+function publicStep(s) {
+  return { text: s.text || '', calls: (s.calls || []).map(publicCall) };
+}
+
 function shapeConversation(c) {
   return {
-    id: c.id, title: c.title, project_id: c.project_id, model_id: c.model_id, pinned: Boolean(c.pinned),
+    id: c.id, title: c.title, project_id: c.project_id, workspace_id: c.workspace_id || null, model_id: c.model_id, pinned: Boolean(c.pinned),
     archived: Boolean(c.archived), created_at: c.created_at, updated_at: c.updated_at, project_name: c.project_name,
   };
 }
 
 function shapeMessage(m) {
+  const steps = parseJson(m.tool_calls, null);
   return {
     id: m.id, role: m.role, content: m.content || '', attachments: parseJson(m.attachments, []), model_id: m.model_id,
+    steps: Array.isArray(steps) && steps.some((s) => s.calls?.length) ? steps.map(publicStep) : null,
     status: m.status, error: m.error, feedback: m.feedback, usage: parseJson(m.usage, null), created_at: m.created_at, seq: m.seq,
   };
 }
@@ -53,17 +62,24 @@ function titleFrom(text) {
 }
 
 // Streams an assistant reply as NDJSON and persists it, including partial
-// content when the user stops generation.
-async function streamAssistant(req, res, conversation, resolved, { userSeq, preface = [] }) {
+// content when the user stops generation. When the model supports tool
+// calling, the reply runs through the agent loop (RonGPT Core); `resume`
+// continues an assistant message that was waiting for approvals.
+async function streamAssistant(req, res, conversation, resolved, { userSeq, preface = [], resume = null }) {
   const user = req.user;
-  const assistantId = uuid();
-  const ts = Date.now();
-  const seq = await nextSeq(conversation.id);
-  await db().run(
-    `INSERT INTO messages (id, conversation_id, seq, role, content, model_id, provider_id, status, created_at, updated_at)
-     VALUES (?, ?, ?, 'assistant', '', ?, ?, 'streaming', ?, ?)`,
-    [assistantId, conversation.id, seq, resolved.model.id, resolved.provider.id, ts, ts],
-  );
+  const ts = resume ? resume.created_at : Date.now();
+  const assistantId = resume ? resume.id : uuid();
+  const seq = resume ? resume.seq : await nextSeq(conversation.id);
+  const steps = resume ? parseJson(resume.tool_calls, []) : [];
+  if (resume) {
+    await db().run("UPDATE messages SET status = 'streaming', error = NULL, updated_at = ? WHERE id = ?", [Date.now(), assistantId]);
+  } else {
+    await db().run(
+      `INSERT INTO messages (id, conversation_id, seq, role, content, model_id, provider_id, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'assistant', '', ?, ?, 'streaming', ?, ?)`,
+      [assistantId, conversation.id, seq, resolved.model.id, resolved.provider.id, ts, ts],
+    );
+  }
 
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -73,41 +89,105 @@ async function streamAssistant(req, res, conversation, resolved, { userSeq, pref
     if (!res.writableEnded) res.write(JSON.stringify(obj) + '\n');
   };
   for (const p of preface) send(p);
-  send({ type: 'assistant_start', message: { id: assistantId, role: 'assistant', content: '', status: 'streaming', model_id: resolved.model.id, seq, created_at: ts } });
+  send({
+    type: 'assistant_start',
+    message: {
+      id: assistantId, role: 'assistant', content: joinText(steps), steps: steps.length ? steps.map(publicStep) : null,
+      status: 'streaming', model_id: resolved.model.id, seq, created_at: ts,
+    },
+  });
 
   const controller = new AbortController();
   res.on('close', () => {
     if (!res.writableFinished) controller.abort();
   });
 
-  let content = '';
-  let usage = null;
+  let usage = resume ? parseJson(resume.usage, null) : null;
   let status = 'complete';
   let error = null;
+  let runId = null;
+  let result = null;
+  const app = await getAppSettings();
+  const deadline = AbortSignal.timeout(Math.min(3600, Math.max(10, Number(app.agent_timeout_sec) || 300)) * 1000);
+  const signal = AbortSignal.any([controller.signal, deadline]);
+  const persist = async ({ status: st }) => {
+    await db().run('UPDATE messages SET content = ?, tool_calls = ?, status = ?, updated_at = ? WHERE id = ?',
+      [joinText(steps), steps.length ? JSON.stringify(steps) : null, st, Date.now(), assistantId]);
+  };
   try {
-    const system = await buildSystemPrompt(user.id, conversation.project_id);
-    const messages = await buildHistory(user.id, conversation.id, resolved.model.capabilities, userSeq);
+    const ctx = await toolContext(user, conversation, { signal });
+    const tools = supportsTools(resolved.model) && ctx.userSettings.agent_tools_enabled !== false ? await availableTools(ctx) : [];
+    const lastUser = await db().get("SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' AND seq <= ? ORDER BY seq DESC LIMIT 1", [conversation.id, userSeq]);
+    const system = await buildSystemPrompt(user.id, conversation.project_id, {
+      query: lastUser?.content || '', agent: tools.length ? { tools: tools.map((t) => t.name), workspace: ctx.workspace } : null,
+    });
+    const messages = await buildHistory(user.id, conversation.id, resolved.model.capabilities, userSeq, { withTools: tools.length > 0 });
     if (!messages.length) throw new Error(tr('There is no user message to respond to.'));
-    for await (const evt of streamCompletion({ resolved, messages, system, signal: controller.signal })) {
-      if (evt.type === 'text') {
-        content += evt.text;
-        send({ type: 'delta', text: evt.text });
-      } else if (evt.type === 'usage') usage = evt.usage;
+    if (tools.length) {
+      runId = uuid();
+      await db().run(
+        `INSERT INTO agent_runs (id, user_id, conversation_id, message_id, workspace_id, model_id, status, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'running', ?)`,
+        [runId, user.id, conversation.id, assistantId, ctx.workspace?.id || null, resolved.model.id, Date.now()],
+      );
+      result = await runAgentLoop({
+        req, conversation, resolved, assistantId, baseHistory: messages, system, steps, send, signal, ctx, tools, persist,
+      });
+      usage = result.usage ? { ...(usage || {}), ...result.usage } : usage;
+      if (result.pending) status = 'awaiting_approval';
+      if (result.limitReached) error = tr('The agent stopped after {max} steps without a final answer.', { max: app.agent_max_steps });
+    } else {
+      const cur = { text: '', calls: [] };
+      steps.push(cur);
+      for await (const evt of streamCompletion({ resolved, messages, system, signal })) {
+        if (evt.type === 'text') {
+          cur.text += evt.text;
+          send({ type: 'delta', text: evt.text });
+        } else if (evt.type === 'usage') usage = evt.usage;
+      }
     }
-    if (controller.signal.aborted) status = 'stopped';
+    if (signal.aborted) status = 'stopped';
   } catch (err) {
-    if (controller.signal.aborted) status = 'stopped';
+    if (signal.aborted) status = 'stopped';
     else {
       status = 'error';
       error = err.name === 'TimeoutError' ? tr('The AI provider did not respond in time.') : err.message;
-      systemLog('warn', 'Chat completion failed', { error: error, model: resolved.model.id });
+      systemLog('warn', 'Chat completion failed', { error, model: resolved.model.id });
     }
   }
+  if (deadline.aborted && !controller.signal.aborted) {
+    status = 'stopped';
+    error = tr('The agent run exceeded the time limit of {seconds} seconds.', { seconds: app.agent_timeout_sec });
+  }
   const done = Date.now();
-  await db().run('UPDATE messages SET content = ?, status = ?, error = ?, usage = ?, updated_at = ? WHERE id = ?',
-    [content, status, error, usage ? JSON.stringify(usage) : null, done, assistantId]);
+  const hasCalls = steps.some((s) => s.calls?.length);
+  const content = joinText(steps);
+  await db().run('UPDATE messages SET content = ?, tool_calls = ?, status = ?, error = ?, usage = ?, updated_at = ? WHERE id = ?',
+    [content, hasCalls ? JSON.stringify(steps) : null, status, error, usage ? JSON.stringify(usage) : null, done, assistantId]);
   await db().run('UPDATE conversations SET updated_at = ? WHERE id = ?', [done, conversation.id]);
-  send({ type: 'done', message: { id: assistantId, role: 'assistant', content, status, error, usage, model_id: resolved.model.id, seq, created_at: ts, feedback: 0 } });
+  if (runId) {
+    const runStatus = { complete: 'completed', awaiting_approval: 'awaiting_approval', stopped: 'stopped', error: 'failed' }[status] || status;
+    await db().run('UPDATE agent_runs SET status = ?, steps = ?, tool_calls = ?, tools_used = ?, error = ?, finished_at = ? WHERE id = ?',
+      [runStatus, result?.rounds || 0, result?.toolCount || 0, JSON.stringify(result?.used || []), error, done, runId]);
+    // The run that paused for approval was continued by this one.
+    if (resume) {
+      await db().run("UPDATE agent_runs SET status = 'continued' WHERE message_id = ? AND status = 'awaiting_approval' AND id <> ?", [assistantId, runId]);
+    }
+    if (status === 'error') {
+      await notify(user.id, { type: 'run_failed', title: tr('Agent run failed'), body: error, link: `/chat/${conversation.id}` });
+    } else if (status === 'complete' && result?.toolCount) {
+      await notify(user.id, {
+        type: 'run_finished', title: tr('Agent run finished'), body: tr('{count} tool call(s) in "{title}".', { count: result.toolCount, title: conversation.title }), link: `/chat/${conversation.id}`,
+      });
+    }
+  }
+  send({
+    type: 'done',
+    message: {
+      id: assistantId, role: 'assistant', content, steps: hasCalls ? steps.map(publicStep) : null, status, error, usage,
+      model_id: resolved.model.id, seq, created_at: ts, feedback: resume?.feedback || 0,
+    },
+  });
   res.end();
 }
 
@@ -123,6 +203,10 @@ export function conversationsRouter() {
       where += ' AND c.project_id = ?';
       params.push(req.query.project);
     }
+    if (req.query.workspace) {
+      where += ' AND c.workspace_id = ?';
+      params.push(String(req.query.workspace));
+    }
     if (req.query.q) {
       where += ' AND LOWER(c.title) LIKE ?';
       params.push(`%${String(req.query.q).toLowerCase().slice(0, 100)}%`);
@@ -137,17 +221,23 @@ export function conversationsRouter() {
 
   r.post('/', ah(async (req, res) => {
     const input = validate(req.body, {
-      title: v.string({ max: 200 }), project_id: v.nullableId(), model_id: v.nullableId(),
+      title: v.string({ max: 200 }), project_id: v.nullableId(), model_id: v.nullableId(), workspace_id: v.nullableId(),
     });
     if (input.project_id) {
       const p = await db().get('SELECT id FROM projects WHERE id = ? AND user_id = ?', [input.project_id, req.user.id]);
       if (!p) throw badRequest(tr('Project not found.'));
     }
+    if (input.workspace_id) {
+      if (!req.user.permissions.includes('code.use')) throw badRequest(tr('Your role cannot use code workspaces.'));
+      const w = await db().get('SELECT id FROM workspaces WHERE id = ? AND user_id = ?', [input.workspace_id, req.user.id]);
+      if (!w) throw badRequest(tr('Workspace not found.'));
+    }
     const ts = Date.now();
     const id = uuid();
     await db().run(
-      'INSERT INTO conversations (id, user_id, project_id, title, model_id, pinned, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)',
-      [id, req.user.id, input.project_id || null, input.title || 'New chat', input.model_id || null, ts, ts],
+      `INSERT INTO conversations (id, user_id, project_id, workspace_id, title, model_id, pinned, archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+      [id, req.user.id, input.project_id || null, input.workspace_id || null, input.title || 'New chat', input.model_id || null, ts, ts],
     );
     res.status(201).json(shapeConversation(await db().get('SELECT * FROM conversations WHERE id = ?', [id])));
   }));
@@ -207,6 +297,7 @@ export function conversationsRouter() {
     // Resolve before saving anything, so a missing provider leaves no orphan message.
     const resolved = await resolveModel(input.model_id || c.model_id, us.default_model_id);
     const refs = await attachmentRefs(req.user.id, input.attachments);
+    await cancelPendingApprovals(c.id);
     const ts = Date.now();
     const seq = await nextSeq(c.id);
     const userMsg = { id: uuid(), role: 'user', content: input.content || '', attachments: refs, status: 'complete', seq, created_at: ts, feedback: 0 };
@@ -237,6 +328,7 @@ export function conversationsRouter() {
     if (!target || target.role !== 'assistant') throw badRequest(tr('Only assistant replies can be regenerated.'));
     const us = await getUserSettings(req.user.id);
     const resolved = await resolveModel(input.model_id || target.model_id || c.model_id, us.default_model_id);
+    await cancelPendingApprovals(c.id);
     await db().run('DELETE FROM messages WHERE conversation_id = ? AND seq >= ?', [c.id, target.seq]);
     await streamAssistant(req, res, c, resolved, { userSeq: target.seq - 1, preface: [{ type: 'truncate', from_seq: target.seq }] });
   }));
@@ -249,12 +341,29 @@ export function conversationsRouter() {
     if (!target || target.role !== 'user') throw badRequest(tr('Only your own messages can be edited.'));
     const us = await getUserSettings(req.user.id);
     const resolved = await resolveModel(input.model_id || c.model_id, us.default_model_id);
+    await cancelPendingApprovals(c.id);
     await db().run('DELETE FROM messages WHERE conversation_id = ? AND seq > ?', [c.id, target.seq]);
     await db().run('UPDATE messages SET content = ?, updated_at = ? WHERE id = ?', [input.content, Date.now(), target.id]);
     const updated = shapeMessage({ ...target, content: input.content });
     await streamAssistant(req, res, c, resolved, {
       userSeq: target.seq, preface: [{ type: 'truncate', from_seq: target.seq + 1 }, { type: 'user_message', message: updated }],
     });
+  }));
+
+  // Continue an agent turn after all of its approval requests were answered.
+  r.post('/:id/messages/:mid/continue', ah(async (req, res) => {
+    const c = await ownConversation(req, req.params.id);
+    const msg = await db().get('SELECT * FROM messages WHERE id = ? AND conversation_id = ?', [req.params.mid, c.id]);
+    if (!msg || msg.role !== 'assistant' || msg.status !== 'awaiting_approval') throw badRequest(tr('This reply is not waiting for approval.'));
+    const steps = parseJson(msg.tool_calls, []);
+    if (steps.some((st) => (st.calls || []).some((call) => call.status === 'awaiting_approval'))) {
+      throw badRequest(tr('Answer every approval request before continuing.'));
+    }
+    const last = await db().get('SELECT MAX(seq) AS m FROM messages WHERE conversation_id = ?', [c.id]);
+    if (Number(last?.m) !== msg.seq) throw badRequest(tr('Only the latest reply can be continued.'));
+    const us = await getUserSettings(req.user.id);
+    const resolved = await resolveModel(msg.model_id || c.model_id, us.default_model_id);
+    await streamAssistant(req, res, c, resolved, { userSeq: msg.seq - 1, resume: msg });
   }));
 
   r.post('/:id/messages/:mid/feedback', ah(async (req, res) => {
