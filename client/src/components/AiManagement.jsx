@@ -10,6 +10,37 @@ import {
   useDialog, useToast,
 } from './ui.jsx';
 import { t } from '../i18n/index.js';
+function MagicServiceForm({ open, onClose, onSaved }) {
+  const toast = useToast();
+  const [key, setKey] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (open) { setKey(''); setError(''); } }, [open]);
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await api.post('/api/admin/providers/magic-service', { api_key: key.trim() });
+      toast.success(t('Magic Service connected with all models.'));
+      onSaved();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title={t('Connect Magic Service')} size="md"
+      description={t('Adds all Magic Service models with selectable reasoning effort. The key is encrypted at rest.')}
+      footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" onClick={submit} loading={saving} disabled={!key.trim()}>{t('Connect')}</Button></>}>
+      <div className="stack">
+        <Input label={t('API key')} type="password" autoComplete="new-password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="mi_…" />
+        {error && <Alert tone="error">{error}</Alert>}
+      </div>
+    </Modal>
+  );
+}
+
 function ProviderForm({ open, onClose, meta, initial, onSaved }) {
   const toast = useToast();
   const [form, setForm] = useState({});
@@ -159,6 +190,7 @@ export default function AiManagement() {
   const [models, setModels] = useState(null);
   const [error, setError] = useState(null);
   const [providerForm, setProviderForm] = useState(null);
+  const [magicOpen, setMagicOpen] = useState(false);
   const [modelForm, setModelForm] = useState(null);
   const [testing, setTesting] = useState({});
   const [discovered, setDiscovered] = useState({});
@@ -237,7 +269,10 @@ export default function AiManagement() {
       <section className="settings-section">
         <div className="section-head">
           <div><h2>{t('Providers')}</h2><p>{t('Connect any compatible API endpoint. No providers or models are preconfigured.')}</p></div>
-          <Button variant="primary" icon="plus" onClick={() => setProviderForm({})}>{t('Add provider')}</Button>
+          <div className="row" style={{ gap: 8 }}>
+            <Button icon="cpu" onClick={() => setMagicOpen(true)}>{t('Connect Magic Service')}</Button>
+            <Button variant="primary" icon="plus" onClick={() => setProviderForm({})}>{t('Add provider')}</Button>
+          </div>
         </div>
         {providers.length === 0 && (
           <EmptyState icon="cpu" title={t('No providers configured')} action={<Button variant="primary" icon="plus" onClick={() => setProviderForm({})}>{t('Add provider')}</Button>}>
@@ -354,6 +389,7 @@ export default function AiManagement() {
         )}
       </section>
 
+      <MagicServiceForm open={magicOpen} onClose={() => setMagicOpen(false)} onSaved={() => { setMagicOpen(false); load(); }} />
       <ProviderForm open={Boolean(providerForm)} meta={meta} initial={providerForm?.initial} onClose={() => setProviderForm(null)}
         onSaved={() => { setProviderForm(null); load(); }} />
       <ModelForm open={Boolean(modelForm)} providers={providers} capabilities={meta.capabilities} initial={modelForm?.initial} preset={modelForm?.preset}

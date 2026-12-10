@@ -6,6 +6,7 @@ import { formatBytes } from '../lib/format.js';
 import { Icon } from './icons.jsx';
 import { Menu, Spinner, cx, useToast } from './ui.jsx';
 import { t } from '../i18n/index.js';
+import { EFFORT_LABELS, useEffort } from '../lib/effort.js';
 export function ModelPicker({ value, onChange, compact }) {
   const { models, can } = useApp();
   const navigate = useNavigate();
@@ -30,6 +31,22 @@ export function ModelPicker({ value, onChange, compact }) {
       })),
       ...(can('admin.providers') ? ['-', { label: t('Manage models'), icon: 'settings', onClick: () => navigate('/settings/ai') }] : []),
     ]} />
+  );
+}
+
+// Reasoning depth picker; only shown for models that declare reasoning efforts.
+export function EffortPicker({ modelId }) {
+  const { models } = useApp();
+  const model = models.find((m) => m.id === modelId) || models.find((m) => m.is_default) || models[0];
+  const [effort, setEffort, options] = useEffort(model);
+  if (options.length < 2) return null;
+  return (
+    <Menu align="end" trigger={(
+      <button type="button" className="model-pill effort-pill" aria-label={t('Reasoning effort')} title={t('Reasoning effort')}>
+        <Icon name="cpu" size={13} /><span>{t(EFFORT_LABELS[effort] || effort)}</span><Icon name="chevronDown" size={13} />
+      </button>
+    )}
+    items={options.map((o) => ({ label: `${o === effort ? '✓ ' : ''}${t(EFFORT_LABELS[o] || o)}`, onClick: () => setEffort(o) }))} />
   );
 }
 
@@ -173,6 +190,7 @@ const Composer = forwardRef(function Composer({
           {footer}
         </div>
         <div className="composer-right">
+          {onModelChange && <EffortPicker modelId={modelId} />}
           {onModelChange && <ModelPicker value={modelId} onChange={onModelChange} />}
           {streaming ? (
             <button type="button" className="send-btn is-stop" onClick={onStop} aria-label={t('Stop generating')} title={t('Stop generating')}>

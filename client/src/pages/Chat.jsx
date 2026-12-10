@@ -11,6 +11,7 @@ import { Icon } from '../components/icons.jsx';
 import { Badge, Button, ErrorState, IconButton, Menu, Skeleton, Spinner, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
 import { useConversationActions, chatTitle } from '../components/Sidebar.jsx';
 import { t, tk } from '../i18n/index.js';
+import { getEffort } from '../lib/effort.js';
 
 // Applies streamed agent events to the message being generated.
 function withSteps(m) {
@@ -372,9 +373,13 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
     return 'ok';
   };
 
+  const effortNow = () => {
+    const model = models.find((x) => x.id === modelId) || models.find((x) => x.is_default) || models[0];
+    return model ? getEffort(model) : null;
+  };
   const send = async ({ content, attachments }) => {
     const result = await runStream(`/api/conversations/${id}/messages`, {
-      content, attachments: attachments.map((a) => a.id), model_id: modelId,
+      content, attachments: attachments.map((a) => a.id), model_id: modelId, reasoning_effort: effortNow(),
     });
     if (result === 'not_configured') {
       composerRef.current?.setText(content);
@@ -395,8 +400,8 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
       load();
     }
   };
-  const regenerate = (m) => runStream(`/api/conversations/${id}/regenerate`, { message_id: m.id, model_id: modelId });
-  const edit = (m, content) => runStream(`/api/conversations/${id}/messages/${m.id}/edit`, { content, model_id: modelId });
+  const regenerate = (m) => runStream(`/api/conversations/${id}/regenerate`, { message_id: m.id, model_id: modelId, reasoning_effort: effortNow() });
+  const edit = (m, content) => runStream(`/api/conversations/${id}/messages/${m.id}/edit`, { content, model_id: modelId, reasoning_effort: effortNow() });
   const feedback = async (m, value) => {
     setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, feedback: value } : x)));
     try {

@@ -8,6 +8,7 @@ import {
 } from './config.js';
 import { createDatabase, setDb, hasDb, db } from './db/index.js';
 import { runMigrations } from './db/migrate.js';
+import { ensureMagicServiceFromEnv } from './ai/magic.js';
 import { decryptSecret } from './lib/crypto.js';
 import { HttpError } from './lib/http.js';
 import { systemLog } from './lib/log.js';
@@ -48,6 +49,7 @@ async function startInstalled() {
   if (dbCfg.password_enc) dbCfg.password = decryptSecret(dbCfg.password_enc);
   const database = await createDatabase(dbCfg);
   await activate(database);
+  await ensureMagicServiceFromEnv().catch((e) => systemLog('warn', 'Magic Service auto-connect failed', { error: e.message }));
   // Replies that were mid-stream when the server stopped can never complete.
   await database.run(
     "UPDATE messages SET status = 'error', error = ? WHERE status = 'streaming'",

@@ -8,6 +8,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { audit } from '../lib/log.js';
 import { getAdapter, listProviderTypes, CAPABILITIES, hydrateProvider } from '../ai/registry.js';
 import { streamCompletion } from '../ai/registry.js';
+import { connectMagicService } from '../ai/magic.js';
 import { tr } from '../lib/i18n.js';
 
 const CAP_KEYS = CAPABILITIES.map((c) => c.key);
@@ -110,6 +111,14 @@ export function providersAdminRouter() {
     res.json(rows.map((row) => publicProvider(row, map[row.id] || 0)));
   }));
 
+  // One-click preset: Magic Service provider with all of its models.
+  r.post('/magic-service', ah(async (req, res) => {
+    const { api_key } = validate(req.body, { api_key: v.string({ required: true, max: 4000, label: 'API key' }) });
+    const result = await connectMagicService(api_key);
+    await audit(req, 'provider.magic_service_connected', { targetType: 'provider', targetId: result.provider_id });
+    res.status(201).json(result);
+  }));
+
   r.post('/', ah(async (req, res) => {
     const input = validate(req.body, providerSchema);
     const adapter = getAdapter(input.type);
@@ -209,11 +218,12 @@ export function providersAdminRouter() {
     available: v.bool(),
   };
 
-  function modelConfig(input) {
-    if (input.temperature === undefined || input.temperature === '' || input.temperature === null) return {};
+  function modelConfig(input, base = {}) {
+    const { temperature: _drop, ...rest } = base;
+    if (input.temperature === undefined || input.temperature === '' || input.temperature === null) return rest;
     const t = Number(input.temperature);
     if (!Number.isFinite(t) || t < 0 || t > 2) throw badRequest(tr('Temperature must be between 0 and 2.'));
-    return { temperature: t };
+    return { ...rest, temperature: t };
   }
 
   r.get('/models/all', ah(async (req, res) => {
@@ -252,7 +262,7 @@ export function providersAdminRouter() {
        capabilities = ?, config = ?, available = ?, updated_at = ?, status = 'untested' WHERE id = ?`,
       [input.provider_id, input.name, input.model_identifier, input.endpoint || null, input.context_window ?? null,
         input.max_output_tokens ?? null, JSON.stringify(input.capabilities ?? parseJson(row.capabilities, [])),
-        JSON.stringify(input.temperature !== undefined ? modelConfig(input) : parseJson(row.config, {})),
+        JSON.stringify(input.temperature !== undefined ? modelConfig(input, parseJson(row.config, {})) : parseJson(row.config, {})),
         input.available ?? Boolean(row.available), Date.now(), row.id],
     );
     await audit(req, 'model.updated', { targetType: 'model', targetId: row.id });

@@ -483,6 +483,16 @@ export const DE = {
   'Tool calling': 'Tool-Aufrufe',
   'Image generation': 'Bildgenerierung',
   Reasoning: 'Reasoning',
+  'Reasoning effort': 'Denktiefe',
+  Low: 'Niedrig',
+  High: 'Hoch',
+  'Extra high': 'Sehr hoch',
+  Max: 'Maximal',
+  Ultra: 'Ultra',
+  'Connect Magic Service': 'Magic Service verbinden',
+  'Magic Service connected with all models.': 'Magic Service wurde mit allen Modellen verbunden.',
+  'Adds all Magic Service models with selectable reasoning effort. The key is encrypted at rest.': 'Fügt alle Magic-Service-Modelle mit wählbarer Denktiefe hinzu. Der Key wird verschlüsselt gespeichert.',
+  Connect: 'Verbinden',
   Streaming: 'Streaming',
 
   // ---- Artifacts ----

@@ -78,11 +78,22 @@ export function supportsTools(model) {
   return Array.isArray(model?.capabilities) && model.capabilities.includes('tool_calling');
 }
 
+// Reasoning effort is optional per model (model.config.reasoning_efforts). An
+// unsupported request falls back to the model's default effort.
+export function applyReasoningEffort(resolved, requested) {
+  const cfg = resolved.model.config || {};
+  const allowed = Array.isArray(cfg.reasoning_efforts) ? cfg.reasoning_efforts : [];
+  if (!allowed.length) return resolved;
+  const effort = allowed.includes(requested) ? requested : allowed.includes(cfg.default_effort) ? cfg.default_effort : null;
+  return { ...resolved, reasoningEffort: effort };
+}
+
 export async function* streamCompletion({ resolved, messages, system, signal, maxTokens, tools }) {
   const { model, provider, adapter } = resolved;
   const temperature = model.config?.temperature ?? null;
   yield* adapter.streamChat({
     provider, model, messages, system, signal, temperature, tools: tools?.length ? tools : undefined,
+    reasoningEffort: resolved.reasoningEffort || undefined,
     maxTokens: maxTokens || model.max_output_tokens || null,
   });
 }

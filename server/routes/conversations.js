@@ -6,7 +6,7 @@ import { validate, v } from '../lib/validate.js';
 import { uuid } from '../lib/crypto.js';
 import { requirePermission } from '../middleware/auth.js';
 import { getAppSettings, getUserSettings } from '../lib/settings.js';
-import { resolveModel, streamCompletion } from '../ai/registry.js';
+import { applyReasoningEffort, resolveModel, streamCompletion } from '../ai/registry.js';
 import { buildHistory, buildSystemPrompt } from '../ai/context.js';
 import {
   availableTools, cancelPendingApprovals, joinText, notify, publicCall, runAgentLoop, supportsTools, toolContext,
@@ -290,12 +290,12 @@ export function conversationsRouter() {
     const input = validate(req.body, {
       content: v.text({ max: 500_000 }),
       attachments: v.array({ of: (x) => (typeof x === 'string' && x.length <= 64 ? [x] : [undefined, 'Invalid attachment']), max: 20 }),
-      model_id: v.nullableId(),
+      model_id: v.nullableId(), reasoning_effort: v.string({ max: 20 }),
     });
     if (!input.content?.trim() && !input.attachments?.length) throw badRequest(tr('Message is empty.'));
     const us = await getUserSettings(req.user.id);
     // Resolve before saving anything, so a missing provider leaves no orphan message.
-    const resolved = await resolveModel(input.model_id || c.model_id, us.default_model_id);
+    const resolved = applyReasoningEffort(await resolveModel(input.model_id || c.model_id, us.default_model_id), input.reasoning_effort);
     const refs = await attachmentRefs(req.user.id, input.attachments);
     await cancelPendingApprovals(c.id);
     const ts = Date.now();
@@ -323,11 +323,11 @@ export function conversationsRouter() {
   // Regenerate the assistant reply at or after the given message.
   r.post('/:id/regenerate', ah(async (req, res) => {
     const c = await ownConversation(req, req.params.id);
-    const input = validate(req.body, { message_id: v.string({ required: true, max: 64 }), model_id: v.nullableId() });
+    const input = validate(req.body, { message_id: v.string({ required: true, max: 64 }), model_id: v.nullableId(), reasoning_effort: v.string({ max: 20 }) });
     const target = await db().get('SELECT * FROM messages WHERE id = ? AND conversation_id = ?', [input.message_id, c.id]);
     if (!target || target.role !== 'assistant') throw badRequest(tr('Only assistant replies can be regenerated.'));
     const us = await getUserSettings(req.user.id);
-    const resolved = await resolveModel(input.model_id || target.model_id || c.model_id, us.default_model_id);
+    const resolved = applyReasoningEffort(await resolveModel(input.model_id || target.model_id || c.model_id, us.default_model_id), input.reasoning_effort);
     await cancelPendingApprovals(c.id);
     await db().run('DELETE FROM messages WHERE conversation_id = ? AND seq >= ?', [c.id, target.seq]);
     await streamAssistant(req, res, c, resolved, { userSeq: target.seq - 1, preface: [{ type: 'truncate', from_seq: target.seq }] });
@@ -336,11 +336,11 @@ export function conversationsRouter() {
   // Edit a user message, drop everything after it and stream a new reply.
   r.post('/:id/messages/:mid/edit', ah(async (req, res) => {
     const c = await ownConversation(req, req.params.id);
-    const input = validate(req.body, { content: v.text({ required: true, max: 500_000 }), model_id: v.nullableId() });
+    const input = validate(req.body, { content: v.text({ required: true, max: 500_000 }), model_id: v.nullableId(), reasoning_effort: v.string({ max: 20 }) });
     const target = await db().get('SELECT * FROM messages WHERE id = ? AND conversation_id = ?', [req.params.mid, c.id]);
     if (!target || target.role !== 'user') throw badRequest(tr('Only your own messages can be edited.'));
     const us = await getUserSettings(req.user.id);
-    const resolved = await resolveModel(input.model_id || c.model_id, us.default_model_id);
+    const resolved = applyReasoningEffort(await resolveModel(input.model_id || c.model_id, us.default_model_id), input.reasoning_effort);
     await cancelPendingApprovals(c.id);
     await db().run('DELETE FROM messages WHERE conversation_id = ? AND seq > ?', [c.id, target.seq]);
     await db().run('UPDATE messages SET content = ?, updated_at = ? WHERE id = ?', [input.content, Date.now(), target.id]);

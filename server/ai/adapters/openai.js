@@ -74,7 +74,7 @@ export const openaiAdapter = {
     return { message: tr('Connected. The endpoint reported {count} model identifier(s).', { count: ids.length }), discovered: ids };
   },
 
-  async *streamChat({ provider, model, messages, system, signal, maxTokens, temperature, tools }) {
+  async *streamChat({ provider, model, messages, system, signal, maxTokens, temperature, tools, reasoningEffort }) {
     const body = {
       model: model.model_identifier,
       messages: toWire(messages, system),
@@ -83,6 +83,7 @@ export const openaiAdapter = {
     };
     if (maxTokens) body.max_tokens = maxTokens;
     if (temperature != null) body.temperature = temperature;
+    if (reasoningEffort) body.reasoning_effort = reasoningEffort;
     if (tools?.length) {
       body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
     }
