@@ -8,7 +8,7 @@ import Composer, { AttachmentChip } from '../components/Composer.jsx';
 import Markdown from '../components/Markdown.jsx';
 import ArtifactPreview, { CodeView } from '../components/ArtifactFrame.jsx';
 import { Icon } from '../components/icons.jsx';
-import { Badge, Button, ErrorState, IconButton, Menu, Skeleton, Spinner, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
+import { Badge, Button, ErrorState, IconButton, Input, Menu, Skeleton, Spinner, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
 import { useConversationActions, chatTitle } from '../components/Sidebar.jsx';
 import { t, tk } from '../i18n/index.js';
 import { getEffort } from '../lib/effort.js';
@@ -40,17 +40,38 @@ function greeting(name) {
 
 export function AiNotice({ compact }) {
   const { can } = useApp();
+  const toast = useToast();
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const admin = can('admin.providers');
+  const connect = async () => {
+    setBusy(true);
+    try {
+      await api.post('/api/admin/providers/magic-service', { api_key: key.trim() });
+      toast.success(t('Magic Service connected with all models.'));
+      window.location.reload();
+    } catch (e) {
+      toast.error(e);
+      setBusy(false);
+    }
+  };
   return (
     <div className={cx('ai-notice', compact && 'is-compact')}>
       <div className="ai-notice-icon"><Icon name="cpu" size={18} /></div>
       <div>
         <strong>{t('No AI provider is configured yet')}</strong>
         <p>
-          {can('admin.providers')
-            ? t('Connect a provider and add at least one model to start chatting. Everything else in RonGPT works without it.')
+          {admin
+            ? t('Enter your Magic Service API key. All models are set up automatically.')
             : t('An administrator needs to connect an AI provider before chats can be answered. Documents, tables, files and projects are available now.')}
         </p>
-        {can('admin.providers') && <Link to="/settings/ai" className="btn btn-primary btn-sm"><span>{t('Configure AI')}</span></Link>}
+        {admin && (
+          <form className="row" style={{ gap: 8, alignItems: 'flex-end' }} onSubmit={(e) => { e.preventDefault(); if (key.trim()) connect(); }}>
+            <Input type="password" autoComplete="new-password" placeholder="mi_…" aria-label={t('API key')} value={key} onChange={(e) => setKey(e.target.value)} />
+            <Button variant="primary" type="submit" loading={busy} disabled={!key.trim()}>{t('Connect')}</Button>
+          </form>
+        )}
+        {admin && <Link to="/settings/ai" className="btn btn-sm"><span>{t('Configure AI')}</span></Link>}
       </div>
     </div>
   );

@@ -484,6 +484,7 @@ export const DE = {
   'Image generation': 'Bildgenerierung',
   Reasoning: 'Reasoning',
   'Reasoning effort': 'Denktiefe',
+  'Enter your Magic Service API key. All models are set up automatically.': 'Gib deinen Magic-Service-API-Key ein. Alle Modelle werden automatisch eingerichtet.',
   Low: 'Niedrig',
   High: 'Hoch',
   'Extra high': 'Sehr hoch',
