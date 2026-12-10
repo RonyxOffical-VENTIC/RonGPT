@@ -484,3 +484,68 @@ test('agent tools, approvals, workspaces and memory work end to end', async () =
   assert.equal((await c.json('DELETE', `/api/memories/${mem.body.id}`)).status, 200);
   assert.equal((await c.json('GET', '/api/memories')).body.length, 0);
 });
+
+test('agent data tools create tables, documents and artifacts; folders carry categories', async () => {
+  const c = shared.admin;
+  const model = (await c.json('POST', '/api/admin/providers/models', {
+    provider_id: shared.providerId, name: 'Data model', model_identifier: 'test-model', capabilities: ['chat', 'tool_calling'],
+  })).body;
+  const conv = (await c.json('POST', '/api/conversations', { model_id: model.id })).body;
+  const call = async (name, args) => {
+    const run = await c.ndjson(`/api/conversations/${conv.id}/messages`, { content: `TOOL:${name}:${JSON.stringify(args)}`, model_id: model.id });
+    const r = run.events.find((e) => e.type === 'tool_result' || e.type === 'approval_required');
+    assert.ok(run.events.some((e) => e.type === 'status' && e.phase === 'thinking'), 'live status events are streamed');
+    return r.call;
+  };
+
+  const sentTools = (await call('update_plan', { steps: [{ title: 'Make a table', status: 'in_progress' }] }), mock.bodies.at(-1).tools.map((t) => t.function.name));
+  for (const n of ['create_table', 'read_table', 'create_document', 'create_artifact', 'update_plan']) assert.ok(sentTools.includes(n), n);
+
+  const created = await call('create_table', {
+    name: 'Budget', columns: [{ name: 'Item', type: 'text' }, { name: 'Cost', type: 'number' }], rows: [['Rent', 900], { Item: 'Food', Cost: 300 }],
+  });
+  assert.equal(created.status, 'done', created.output);
+  const tableId = created.output.match(/^id: (\S+)$/m)[1];
+  assert.match(created.output, new RegExp(`Open: /tables/${tableId}`));
+  assert.equal((await call('add_table_rows', { id: tableId, rows: [['Fun', 50]] })).status, 'done');
+  assert.equal((await call('update_table_cells', { id: tableId, updates: [{ row: 1, column: 'Cost', value: 950 }] })).status, 'done');
+  const table = (await c.json('GET', `/api/tables/${tableId}`)).body;
+  assert.equal(table.rows.length, 3);
+  assert.equal(table.rows[0][table.columns[1].id], '950');
+  const bad = await call('update_table_cells', { id: tableId, updates: [{ row: 9, column: 'Cost', value: 1 }] });
+  assert.equal(bad.status, 'error');
+  // Deleting rows needs approval.
+  const del = await call('delete_table_rows', { id: tableId, rows: [1] });
+  assert.equal(del.status, 'awaiting_approval');
+  assert.equal((await c.json('GET', `/api/tables/${tableId}`)).body.rows.length, 3);
+
+  const doc = await call('create_document', { title: 'Plan', markdown: '# Goals\n\n- one\n- **two**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>x</script>' });
+  assert.equal(doc.status, 'done', doc.output);
+  const docId = doc.output.match(/^id: (\S+)$/m)[1];
+  const stored = (await c.json('GET', `/api/documents/${docId}`)).body;
+  assert.match(stored.content, /<h1>Goals<\/h1>/);
+  assert.match(stored.content, /<table>/);
+  assert.ok(!stored.content.includes('<script>'), 'raw HTML is escaped');
+  assert.equal((await call('update_document', { id: docId, markdown: 'More text', mode: 'append' })).status, 'done');
+  assert.match((await c.json('GET', `/api/documents/${docId}`)).body.plain_text, /Goals[\s\S]*More text/);
+
+  const art = await call('create_artifact', { title: 'Hello', type: 'html', content: '<h1>Hi</h1>' });
+  assert.equal(art.status, 'done', art.output);
+  const artId = art.output.match(/^id: (\S+)$/m)[1];
+  assert.equal((await call('update_artifact', { id: artId, content: '<h1>Hi 2</h1>', note: 'v2' })).status, 'done');
+  assert.equal((await c.json('GET', `/api/artifacts/${artId}`)).body.current_version, 2);
+
+  // Another user cannot reach these items through the tools.
+  assert.equal((await shared.member.json('GET', `/api/tables/${tableId}`)).status, 404);
+
+  // Folder categories: create, group, change and attach to a chat.
+  const ws = (await c.json('POST', '/api/workspaces', { name: 'Site', category: 'Websites' })).body;
+  assert.equal(ws.category, 'Websites');
+  assert.equal((await c.json('PATCH', `/api/workspaces/${ws.id}`, { name: 'Site 2' })).body.category, 'Websites', 'category kept when omitted');
+  assert.equal((await c.json('PATCH', `/api/workspaces/${ws.id}`, { category: '' })).body.category, '');
+  assert.equal((await c.json('PATCH', `/api/workspaces/${ws.id}`, { category: 'Work' })).body.category, 'Work');
+  const moved = (await c.json('PATCH', `/api/conversations/${conv.id}`, { workspace_id: ws.id })).body;
+  assert.equal(moved.workspace_id, ws.id);
+  assert.equal((await c.json('GET', `/api/conversations/${conv.id}`)).body.workspace.category, 'Work');
+  assert.equal((await shared.member.json('PATCH', `/api/conversations/${conv.id}`, { workspace_id: ws.id })).status, 404);
+});

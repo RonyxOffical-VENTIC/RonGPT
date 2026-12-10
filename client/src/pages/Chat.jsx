@@ -12,6 +12,8 @@ import { Badge, Button, ErrorState, IconButton, Input, Menu, Skeleton, Spinner, 
 import { useConversationActions, chatTitle } from '../components/Sidebar.jsx';
 import { t, tk } from '../i18n/index.js';
 import { getEffort } from '../lib/effort.js';
+import { describeCall, latestPlan, resultLink, toolIcon } from '../lib/agent.js';
+import { FolderPicker, LiveStatus, PlanCard } from '../components/AgentLive.jsx';
 
 // Applies streamed agent events to the message being generated.
 function withSteps(m) {
@@ -179,15 +181,10 @@ const CALL_STATUS = {
   awaiting_approval: ['warn', tk('Needs approval')], denied: ['neutral', tk('Denied')], cancelled: ['neutral', tk('Cancelled')],
 };
 
-function argsSummary(call) {
-  const a = call.args || {};
-  return a.command || a.path || a.url || a.query || a.message || a.content || '';
-}
-
 function ToolCall({ call, onDecide, disabled }) {
   const [busy, setBusy] = useState(null);
   const [tone, label] = CALL_STATUS[call.status] || ['neutral', call.status];
-  const summary = String(argsSummary(call)).split('\n')[0].slice(0, 120);
+  const link = call.status === 'done' ? resultLink(call) : null;
   const decide = async (decision) => {
     setBusy(decision);
     try {
@@ -200,9 +197,10 @@ function ToolCall({ call, onDecide, disabled }) {
     <div className={cx('tool-call', `is-${call.status}`)}>
       <details open={call.status === 'awaiting_approval'}>
         <summary>
-          <Icon name={call.name === 'run_command' ? 'terminal' : call.name === 'web_fetch' ? 'link' : call.name.startsWith('git_') ? 'git' : 'tool'} size={14} />
-          <strong>{t(call.label || call.name)}</strong>
-          {summary && <code className="tool-call-arg">{summary}</code>}
+          <Icon name={toolIcon(call.name)} size={14} />
+          <strong className="tool-call-title">{describeCall(call)}</strong>
+          {link && <Link className="tool-call-open" to={link} onClick={(e) => e.stopPropagation()}>{t('Open')} <Icon name="external" size={12} /></Link>}
+          <span className="tool-call-spacer" />
           <Badge tone={tone}>{t(label)}</Badge>
           {call.status === 'running' && <Spinner size={12} />}
         </summary>
@@ -232,23 +230,25 @@ function ToolCall({ call, onDecide, disabled }) {
   );
 }
 
-function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOpenCode, onDecide, modelName }) {
+function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOpenCode, onDecide, modelName, activity }) {
   const { settings } = useApp();
   const blocks = useMemo(() => (m.status === 'streaming' ? [] : extractCodeBlocks(m.content)
     .map((b) => ({ ...b, type: artifactTypeForLang(b.lang, b.code) }))
     .filter((b) => ['html', 'svg', 'react'].includes(b.type))), [m.content, m.status]);
   const openCode = useCallback((b) => onOpenCode({ ...b, messageId: m.id }), [onOpenCode, m.id]);
   const hasSteps = m.steps?.some((s) => s.calls?.length);
+  const plan = useMemo(() => latestPlan(m.steps), [m.steps]);
+  const live = m.status === 'streaming' && isLast && streaming && activity;
   return (
     <div className="msg msg-assistant">
+      {plan && <PlanCard plan={plan} />}
       {hasSteps ? m.steps.map((s, i) => (
         <div key={i} className="agent-step">
           {s.text && <Markdown content={s.text} onOpenCode={openCode} />}
-          {s.calls.map((c) => <ToolCall key={c.id} call={c} disabled={streaming} onDecide={(call, d) => onDecide(m, call, d)} />)}
+          {s.calls.filter((c) => c.name !== 'update_plan' || c.status === 'error').map((c) => <ToolCall key={c.id} call={c} disabled={streaming} onDecide={(call, d) => onDecide(m, call, d)} />)}
         </div>
       )) : m.content ? <Markdown content={m.content} onOpenCode={openCode} /> : null}
-      {!m.content && !hasSteps && m.status === 'streaming' && <div className="thinking"><span /><span /><span /></div>}
-      {m.status === 'streaming' && m.content && <span className="caret" aria-hidden="true" />}
+      {live && <LiveStatus activity={activity} />}
       {m.status === 'stopped' && <div className="msg-note">{t('Generation stopped.')}</div>}
       {m.status === 'awaiting_approval' && <div className="msg-note">{t('Waiting for your approval. The agent continues after you answer every request.')}</div>}
       {m.error && m.status !== 'error' && <div className="msg-note">{m.error}</div>}
@@ -300,6 +300,7 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
   const [notConfigured, setNotConfigured] = useState(false);
   const [modelId, setModelId] = useState(null);
   const [panel, setPanel] = useState(null);
+  const [activity, setActivity] = useState(null);
   const ctrlRef = useRef(null);
   const scrollRef = useRef(null);
   const stickRef = useRef(true);
@@ -342,6 +343,7 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     setStreaming(true);
+    setActivity({ phase: 'thinking', round: 0, max: 0, since: Date.now() });
     setNotConfigured(false);
     stickRef.current = true;
     let autoOpened = false;
@@ -355,6 +357,11 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
         } else if (evt.type === 'assistant_start') {
           setMessages((list) => (list.some((x) => x.id === evt.message.id)
             ? list.map((x) => (x.id === evt.message.id ? { ...x, ...evt.message } : x)) : [...list, evt.message]));
+        } else if (evt.type === 'status') {
+          setActivity((a) => ({
+            phase: evt.phase, round: evt.round, max: evt.max, call: evt.call || null,
+            since: a && a.phase === evt.phase && a.call?.id === evt.call?.id ? a.since : Date.now(),
+          }));
         } else if (evt.type === 'delta' || evt.type === 'tool_call' || evt.type === 'tool_result' || evt.type === 'approval_required') {
           setMessages((list) => {
             const copy = [...list];
@@ -387,6 +394,7 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
       } else toast.error(e);
     } finally {
       setStreaming(false);
+      setActivity(null);
       ctrlRef.current = null;
       // Sync the sidebar with the server's view (title may have been set during the stream).
       api.get(`/api/conversations/${id}`).then(({ messages: _m, project: _p, ...fresh }) => upsertConversation(fresh)).catch(() => {});
@@ -437,6 +445,15 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
     setPanel({ lang, code, type: type === 'code' && lang === 'markdown' ? 'markdown' : type, messageId });
   }, []);
 
+  const changeFolder = async (workspaceId) => {
+    try {
+      await api.patch(`/api/conversations/${id}`, { workspace_id: workspaceId });
+      await load();
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+
   const changeModel = async (mid) => {
     setModelId(mid);
     api.patch(`/api/conversations/${id}`, { model_id: mid }).catch(() => {});
@@ -455,6 +472,9 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
             {conv?.project && <span className="crumb-sep">/</span>}
             {conv ? <button type="button" className="chat-title-btn" onClick={() => actions.rename(conv).then(load)}>{chatTitle(conv.title)}</button> : <Skeleton width={180} />}
           </div>
+          {conv && !embedded && (
+            <FolderPicker value={conv.workspace_id} onChange={changeFolder} />
+          )}
           {conv && (
             <Menu align="end" trigger={<IconButton icon="dots" label={t('Conversation actions')} />} items={[
               { label: conv.pinned ? t('Unpin') : t('Pin'), icon: 'pin', onClick: () => actions.pin(conv).then(load) },
@@ -480,7 +500,7 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
             {messages.map((m, i) => (m.role === 'user'
               ? <UserMessage key={m.id} m={m} onEdit={edit} streaming={streaming} />
               : <AssistantMessage key={m.id} m={m} isLast={i === messages.length - 1} streaming={streaming}
-                onRegenerate={regenerate} onFeedback={feedback} onOpenCode={openCode} onDecide={decide} modelName={modelName(m.model_id)} />))}
+                onRegenerate={regenerate} onFeedback={feedback} onOpenCode={openCode} onDecide={decide} modelName={modelName(m.model_id)} activity={activity} />))}
             {notConfigured && <AiNotice compact />}
           </div>
         </div>
@@ -506,6 +526,7 @@ function NewChat() {
   const initialAttachments = location.state?.attach ? [location.state.attach] : undefined;
   const [modelId, setModelId] = useState(settings.default_model_id || null);
   const [project, setProject] = useState(null);
+  const [folderId, setFolderId] = useState(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -517,7 +538,7 @@ function NewChat() {
     if (!aiConfigured) return;
     setBusy(true);
     try {
-      const conv = await api.post('/api/conversations', { project_id: projectId || null, model_id: modelId });
+      const conv = await api.post('/api/conversations', { project_id: projectId || null, model_id: modelId, workspace_id: folderId });
       upsertConversation(conv);
       navigate(`/chat/${conv.id}`, { state: { initial: payload, created: true } });
     } catch (e) {
@@ -542,6 +563,7 @@ function NewChat() {
         )}
         <h1 className="welcome-title">{greeting(user?.name)}</h1>
         {!aiConfigured && <AiNotice />}
+        {aiConfigured && <div className="welcome-folder"><FolderPicker value={folderId} onChange={setFolderId} /></div>}
         <Composer ref={composerRef} onSend={start} disabled={!aiConfigured || busy} modelId={modelId} onModelChange={setModelId}
           projectId={projectId} autoFocus initialAttachments={initialAttachments} placeholder={aiConfigured ? t('How can I help you today?') : t('Chat is unavailable until an AI provider is configured')} />
         {aiConfigured && (

@@ -124,6 +124,12 @@ When a model has the **Tool calling** capability (set it under **Admin → AI pr
 - Git (`git_status`, `git_diff`, `git_log`, `git_commit` with approval) uses the Git CLI with hooks disabled and `GIT_CEILING_DIRECTORIES`, so it never touches an enclosing repository. If Git isn't installed, the page says so.
 - **Terminal / `run_command`** is **off by default**. An administrator enables it under **Admin → Agent & tools**; users also need the `agent.terminal` permission. Commands run in the workspace folder with a time limit (the whole process tree is killed) and with secret-looking variables removed from the environment. This is **not** an operating-system sandbox: only enable it for trusted users, ideally with RonGPT running as an unprivileged account or in a container.
 
+### Live progress, data tools and folders
+
+- **Live view:** while the agent works, the chat shows what it does right now ("Writing src/app.js…", step x of y, elapsed time) from `status` stream events, and a checklist from the `update_plan` tool that updates as steps finish.
+- **Data tools** (`server/ai/tools/data.js`) let the agent work with RonGPT's own data under the user's permissions: `create_table`, `read_table`, `add_table_rows`, `update_table_cells`, `edit_table_structure`, `delete_table_rows` (approval), `create_document` / `read_document` / `update_document` (Markdown in, HTML stored), `create_artifact` / `read_artifact` / `update_artifact` and the matching `list_*` tools. The system prompt explains the formats. Results link to the created item.
+- **Folders with categories:** workspaces have an optional category. Choose the folder for a chat on the new-chat screen or change it from the chat header; the Code page groups and filters folders by category.
+
 ### Web fetch and memory
 
 - `web_fetch` (toggle in **Admin → Agent & tools**) fetches http/https pages only. Every hostname, including redirect targets (max. 3), is resolved and rejected if it points to a private, loopback, link-local or reserved address; the check runs inside the socket's DNS lookup, so the validated address is the one connected to. Responses are limited in size and time and converted from HTML to text.

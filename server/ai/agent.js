@@ -105,6 +105,7 @@ export async function runAgentLoop({
     const cur = { text: '', calls: [] };
     steps.push(cur);
     const messages = [...baseHistory, ...stepsToTurns(steps.slice(0, -1))];
+    send({ type: 'status', phase: 'thinking', round, max: maxSteps });
     for await (const evt of streamCompletion({ resolved, messages, system, signal, tools: specs })) {
       if (evt.type === 'text') {
         cur.text += evt.text;
@@ -125,6 +126,7 @@ export async function runAgentLoop({
       const tool = tools.find((t) => t.name === call.name);
       toolCount += 1;
       used.add(call.name);
+      send({ type: 'status', phase: 'tool', round, max: maxSteps, call: { id: call.id, name: call.name, label: tool?.label || call.name, args: call.args } });
       if (!tool) {
         call.status = 'error';
         call.output = tr('The tool "{name}" is not available in this conversation.', { name: call.name });

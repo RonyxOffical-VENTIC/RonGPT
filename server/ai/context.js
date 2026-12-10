@@ -13,6 +13,14 @@ const AGENT_PROMPT = [
   "Some tools (deleting files, running commands, committing) need the user's approval. If a call is denied, do not retry it; continue without it or ask the user.",
 ].join('\n');
 
+// Appended to the agent prompt for the tool groups that are actually available.
+const GUIDES = {
+  update_plan: 'Progress: for any task with more than two steps, call update_plan first (first step in_progress), and again whenever a step starts or finishes, always with the complete list. Say in one short sentence what you do before each tool call, so the user can follow along.',
+  create_table: 'Tables: create_table makes a real, editable table in the Tables area (columns typed text/number/date/boolean; dates as YYYY-MM-DD; numbers with "." as decimal point; rows as arrays in column order or objects by column name). Use it, instead of a Markdown table in the chat, whenever the data should be kept, sorted, edited or extended (budgets, schedules, lists, comparisons, inventories). To change an existing table: list_tables, read_table, then add_table_rows / update_table_cells / edit_table_structure. After creating something, tell the user its name and that it can be opened from the link in the tool result.',
+  create_document: 'Documents: create_document writes a rich-text document from Markdown (headings, lists, task lists, quotes, code blocks, pipe tables). Use it for letters, reports, notes, articles and plans the user wants to keep. For changes, read_document first, then update_document (append, or replace with the complete new text).',
+  create_artifact: 'Artifacts: create_artifact saves a live, previewable result. html = one self-contained file with inline CSS and JS and no external dependencies; react = one component with a default export; svg = a graphic; markdown; code = any other file (set language). Always deliver complete, working content. Change it later with update_artifact (full new content).',
+};
+
 const STYLE = {
   concise: 'Keep responses brief and to the point.',
   balanced: '',
@@ -67,7 +75,8 @@ export async function buildSystemPrompt(userId, projectId, opts = {}) {
     }
   }
   if (opts.agent?.tools?.length) {
-    parts.push(`${AGENT_PROMPT}\nAvailable tools: ${opts.agent.tools.join(', ')}.`);
+    const guides = Object.entries(GUIDES).filter(([tool]) => opts.agent.tools.includes(tool)).map(([, text]) => text);
+    parts.push(`${AGENT_PROMPT}\nAvailable tools: ${opts.agent.tools.join(', ')}.${guides.length ? `\n${guides.join('\n')}` : ''}`);
     if (opts.agent.workspace) {
       parts.push(`You are working in the code workspace "${opts.agent.workspace.name}". File paths are relative to the workspace root. Read files before editing them and prefer edit_file for small changes.`);
     }

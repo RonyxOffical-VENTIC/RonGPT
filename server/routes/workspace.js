@@ -180,7 +180,7 @@ export function documentsRouter() {
 const MAX_COLUMNS = 200;
 const MAX_ROWS = 50_000;
 
-function cleanColumns(columns) {
+export function cleanColumns(columns) {
   if (!Array.isArray(columns) || columns.length > MAX_COLUMNS) throw badRequest(tr('Tables support up to {MAX_COLUMNS} columns.', { MAX_COLUMNS }));
   return columns.map((c) => ({
     id: String(c.id || uuid()).slice(0, 64),
@@ -190,7 +190,7 @@ function cleanColumns(columns) {
   }));
 }
 
-function cleanRows(rows, columns) {
+export function cleanRows(rows, columns) {
   if (!Array.isArray(rows) || rows.length > MAX_ROWS) throw badRequest(tr('Tables support up to {v0} rows.', { v0: MAX_ROWS.toLocaleString() }));
   const ids = columns.map((c) => c.id);
   return rows.map((row) => {

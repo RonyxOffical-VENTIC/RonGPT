@@ -73,6 +73,17 @@ export const MIGRATIONS = [
       }
     },
   },
+  {
+    id: '004_workspace_categories',
+    description: 'Categories for code workspaces',
+    async up(db) {
+      try {
+        await db.get('SELECT category FROM workspaces WHERE 1 = 0');
+      } catch {
+        await db.exec('ALTER TABLE workspaces ADD COLUMN category VARCHAR(255)');
+      }
+    },
+  },
 ];
 
 export async function ensureMigrationsTable(db) {

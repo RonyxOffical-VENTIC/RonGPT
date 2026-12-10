@@ -11,26 +11,19 @@ import {
   Alert, Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, SkeletonList, Spinner, Tabs, Textarea, cx, useDialog, useToast,
 } from '../components/ui.jsx';
 import { Conversation, AiNotice } from './Chat.jsx';
+import { FolderFormModal, categoryLabel, groupFolders } from '../components/AgentLive.jsx';
 import { t } from '../i18n/index.js';
 
 function WorkspaceList() {
   const [list, setList] = useState(null);
   const [error, setError] = useState(null);
+  const [form, setForm] = useState(null);
+  const [filter, setFilter] = useState('');
   const navigate = useNavigate();
   const dialog = useDialog();
   const toast = useToast();
   const load = useCallback(() => api.get('/api/workspaces').then(setList).catch(setError), []);
   useEffect(() => { load(); }, [load]);
-  const create = async () => {
-    const name = await dialog.prompt({ title: t('New workspace'), label: t('Name'), defaultValue: '' });
-    if (!name?.trim()) return;
-    try {
-      const w = await api.post('/api/workspaces', { name: name.trim() });
-      navigate(`/code/${w.id}`);
-    } catch (e) {
-      toast.error(e);
-    }
-  };
   const remove = async (w) => {
     if (!await dialog.confirm({
       title: t('Delete workspace?'), message: t('"{name}" and all of its files will be permanently deleted.', { name: w.name }), confirmLabel: t('Delete'), danger: true,
@@ -42,29 +35,51 @@ function WorkspaceList() {
       toast.error(e);
     }
   };
+  const categories = (list || []).map((w) => w.category).filter(Boolean);
+  const shown = (list || []).filter((w) => !filter || w.category === (filter === '__none' ? '' : filter));
   return (
     <div className="page"><div className="page-inner">
       <PageHeader title={t('Code')} description={t('Workspaces with files, Git, a terminal and an agent that can work on the code.')}
-        actions={<Button variant="primary" icon="plus" onClick={create}>{t('New workspace')}</Button>} />
+        actions={<Button variant="primary" icon="plus" onClick={() => setForm({})}>{t('New workspace')}</Button>} />
       {error && <ErrorState error={error} onRetry={load} />}
       {!list && !error && <SkeletonList />}
       {list?.length === 0 && (
-        <EmptyState icon="code" title={t('No workspaces yet')} action={<Button variant="primary" icon="plus" onClick={create}>{t('New workspace')}</Button>}>
+        <EmptyState icon="code" title={t('No workspaces yet')} action={<Button variant="primary" icon="plus" onClick={() => setForm({})}>{t('New workspace')}</Button>}>
           {t('A workspace is a folder on the server that you and the agent can edit.')}
         </EmptyState>
       )}
       {list?.length > 0 && (
-        <ul className="simple-list">
-          {list.map((w) => (
-            <li key={w.id}>
-              <Icon name="code" size={15} />
-              <Link className="link-btn" to={`/code/${w.id}`}>{w.name}</Link>
-              <span className="muted small">{relativeTime(w.updated_at)}</span>
-              <IconButton icon="trash" label={t('Delete')} onClick={() => remove(w)} />
-            </li>
+        <>
+          {new Set(categories).size > 0 && (
+            <div className="category-filter" role="group" aria-label={t('Category')}>
+              <button type="button" className={cx('chip-btn', !filter && 'is-active')} onClick={() => setFilter('')}>{t('All')}</button>
+              {[...new Set(categories)].sort().map((c) => (
+                <button key={c} type="button" className={cx('chip-btn', filter === c && 'is-active')} onClick={() => setFilter(c)}>{c}</button>
+              ))}
+              {list.some((w) => !w.category) && <button type="button" className={cx('chip-btn', filter === '__none' && 'is-active')} onClick={() => setFilter('__none')}>{categoryLabel('')}</button>}
+            </div>
+          )}
+          {groupFolders(shown).map(([cat, items]) => (
+            <section key={cat || '__none'} className="folder-group">
+              {(new Set(categories).size > 0 || cat) && <h2 className="folder-group-title"><Icon name="folder" size={14} />{categoryLabel(cat)}<span className="muted small">{items.length}</span></h2>}
+              <ul className="simple-list">
+                {items.map((w) => (
+                  <li key={w.id}>
+                    <Icon name="code" size={15} />
+                    <Link className="link-btn" to={`/code/${w.id}`}>{w.name}</Link>
+                    {w.category && <Badge>{w.category}</Badge>}
+                    <span className="muted small">{relativeTime(w.updated_at)}</span>
+                    <IconButton icon="edit" label={t('Edit folder')} onClick={() => setForm(w)} />
+                    <IconButton icon="trash" label={t('Delete')} onClick={() => remove(w)} />
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </>
       )}
+      <FolderFormModal open={Boolean(form)} onClose={() => setForm(null)} folder={form?.id ? form : null} categories={categories}
+        onSaved={(w) => { if (form?.id) load(); else navigate(`/code/${w.id}`); }} />
     </div></div>
   );
 }
@@ -338,6 +353,7 @@ function WorkspaceView({ id }) {
         <Link to="/code" className="crumb"><Icon name="code" size={13} />{t('Code')}</Link>
         <span className="crumb-sep">/</span>
         <strong>{ws.name}</strong>
+        {ws.category && <Badge>{ws.category}</Badge>}
         {ws.git.available ? <Badge>{ws.git.version}</Badge> : <Badge tone="warn">{t('Git not installed')}</Badge>}
       </header>
       <div className="code-grid">

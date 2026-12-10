@@ -4,5 +4,6 @@ import './terminal.js';
 import './git.js';
 import './web.js';
 import './memory.js';
+import './data.js';
 
 export * from './registry.js';

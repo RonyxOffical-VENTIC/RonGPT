@@ -16,7 +16,7 @@ import { runCommand } from '../ai/tools/terminal.js';
 import { gitAvailable, gitInit, gitStatus, gitDiff, gitLog, gitCommit } from '../ai/tools/git.js';
 
 function shape(w) {
-  return { id: w.id, name: w.name, description: w.description || '', created_at: w.created_at, updated_at: w.updated_at };
+  return { id: w.id, name: w.name, description: w.description || '', category: w.category || '', created_at: w.created_at, updated_at: w.updated_at };
 }
 
 async function ownWorkspace(req) {
@@ -39,11 +39,11 @@ export function workspacesRouter() {
   }));
 
   r.post('/', ah(async (req, res) => {
-    const input = validate(req.body, { name: v.string({ required: true, max: 120, label: 'Name' }), description: v.string({ max: 2000 }) });
+    const input = validate(req.body, { name: v.string({ required: true, max: 120, label: 'Name' }), description: v.string({ max: 2000 }), category: v.string({ max: 60, label: 'Category' }) });
     const ts = Date.now();
     const id = uuid();
-    await db().run('INSERT INTO workspaces (id, user_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, req.user.id, input.name, input.description || null, ts, ts]);
+    await db().run('INSERT INTO workspaces (id, user_id, name, description, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, req.user.id, input.name, input.description || null, input.category || null, ts, ts]);
     workspaceRoot(req.user.id, id, { create: true });
     await audit(req, 'workspace.created', { targetType: 'workspace', targetId: id });
     res.status(201).json(shape(await db().get('SELECT * FROM workspaces WHERE id = ?', [id])));
@@ -68,9 +68,11 @@ export function workspacesRouter() {
 
   r.patch('/:id', ah(async (req, res) => {
     const w = await ownWorkspace(req);
-    const input = validate(req.body, { name: v.string({ max: 120 }), description: v.string({ max: 2000 }) });
-    await db().run('UPDATE workspaces SET name = ?, description = ?, updated_at = ? WHERE id = ?',
-      [input.name || w.name, input.description ?? w.description, Date.now(), w.id]);
+    // An empty string clears the category; a missing field keeps it.
+    const input = validate(req.body, { name: v.string({ max: 120 }), description: v.string({ max: 2000 }), category: v.string({ max: 60, label: 'Category' }) });
+    const category = typeof req.body?.category === 'string' ? (input.category || null) : w.category;
+    await db().run('UPDATE workspaces SET name = ?, description = ?, category = ?, updated_at = ? WHERE id = ?',
+      [input.name || w.name, input.description ?? w.description, category, Date.now(), w.id]);
     res.json(shape(await db().get('SELECT * FROM workspaces WHERE id = ?', [w.id])));
   }));
 

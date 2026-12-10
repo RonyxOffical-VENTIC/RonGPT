@@ -282,6 +282,7 @@ export const TABLES = [
       col('user_id', 'id', { notnull: true, ref: 'users', onDelete: 'CASCADE' }),
       col('name', 'str', { notnull: true }),
       col('description', 'text'),
+      col('category', 'str'),
       col('created_at', 'big', { notnull: true }),
       col('updated_at', 'big', { notnull: true }),
     ],

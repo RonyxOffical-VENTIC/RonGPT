@@ -246,23 +246,29 @@ export function conversationsRouter() {
     const c = await ownConversation(req, req.params.id);
     const project = c.project_id ? await db().get('SELECT id, name FROM projects WHERE id = ?', [c.project_id]) : null;
     const messages = await db().all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq ASC', [c.id]);
-    res.json({ ...shapeConversation(c), project, messages: messages.map(shapeMessage) });
+    const workspace = c.workspace_id ? await db().get('SELECT id, name, category FROM workspaces WHERE id = ? AND user_id = ?', [c.workspace_id, req.user.id]) : null;
+    res.json({ ...shapeConversation(c), project, workspace: workspace ? { ...workspace, category: workspace.category || '' } : null, messages: messages.map(shapeMessage) });
   }));
 
   r.patch('/:id', ah(async (req, res) => {
     const c = await ownConversation(req, req.params.id);
     const input = validate(req.body, {
       title: v.string({ max: 200, label: 'Title' }), pinned: v.bool(), archived: v.bool(),
-      project_id: v.nullableId(), model_id: v.nullableId(),
+      project_id: v.nullableId(), model_id: v.nullableId(), workspace_id: v.nullableId(),
     });
     if (input.project_id) {
       const p = await db().get('SELECT id FROM projects WHERE id = ? AND user_id = ?', [input.project_id, req.user.id]);
       if (!p) throw badRequest(tr('Project not found.'));
     }
+    if (input.workspace_id) {
+      if (!req.user.permissions.includes('code.use')) throw badRequest(tr('Your role cannot use code workspaces.'));
+      const w = await db().get('SELECT id FROM workspaces WHERE id = ? AND user_id = ?', [input.workspace_id, req.user.id]);
+      if (!w) throw badRequest(tr('Workspace not found.'));
+    }
     const next = { ...c, ...input };
     if (input.title !== undefined && !input.title) next.title = 'Untitled chat';
-    await db().run('UPDATE conversations SET title = ?, pinned = ?, archived = ?, project_id = ?, model_id = ? WHERE id = ?',
-      [next.title, next.pinned ? 1 : 0, next.archived ? 1 : 0, next.project_id || null, next.model_id || null, c.id]);
+    await db().run('UPDATE conversations SET title = ?, pinned = ?, archived = ?, project_id = ?, model_id = ?, workspace_id = ? WHERE id = ?',
+      [next.title, next.pinned ? 1 : 0, next.archived ? 1 : 0, next.project_id || null, next.model_id || null, next.workspace_id || null, c.id]);
     res.json(shapeConversation(await db().get('SELECT * FROM conversations WHERE id = ?', [c.id])));
   }));
 
