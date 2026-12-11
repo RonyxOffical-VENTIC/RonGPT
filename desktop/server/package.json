@@ -1,7 +1,7 @@
 {
   "name": "rongpt-server-activation",
   "productName": "Server Activation RonGPT",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Runs and manages the RonGPT server. Developed by Ronyx. Powered by Magic Services.",
   "author": "Ronyx",
   "license": "UNLICENSED",

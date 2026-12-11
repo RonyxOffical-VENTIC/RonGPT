@@ -93,7 +93,7 @@ await build({
     appId: 'com.magicservices.rongpt',
     productName: 'RonGPT',
     directories: { output: clientOut },
-    files: ['main.cjs', 'preload.cjs', 'strings.cjs', 'defaults.json', 'connect.html', 'connect.js', 'icon.png', 'package.json', 'node_modules/**/*'],
+    files: ['main.cjs', 'preload.cjs', 'strings.cjs', 'local-tools.cjs', 'defaults.json', 'connect.html', 'connect.js', 'icon.png', 'package.json', 'node_modules/**/*'],
     win: { ...common.win, icon: path.join(BUILD, 'icons', 'client.png'), executableName: 'RonGPT' },
     nsis: { ...common.nsis, shortcutName: 'RonGPT', uninstallDisplayName: 'RonGPT', artifactName: 'RonGPT-Setup-${version}.${ext}', runAfterFinish: true },
     // The real feed URL is set at runtime to the connected RonGPT server.
