@@ -8,6 +8,15 @@ contextBridge.exposeInMainWorld('rongptDesktop', {
   isDesktop: true,
   version,
   changeServer: () => ipcRenderer.invoke('change-server'),
+  // Folders on this computer the agent may work in (handled in the main process).
+  local: {
+    list: () => ipcRenderer.invoke('local:list'),
+    pick: (category) => ipcRenderer.invoke('local:pick', category),
+    setCategory: (id, category) => ipcRenderer.invoke('local:set-category', id, category),
+    forget: (id) => ipcRenderer.invoke('local:forget', id),
+    reveal: (id) => ipcRenderer.invoke('local:reveal', id),
+    run: (id, tool, args, timeoutSec) => ipcRenderer.invoke('local:run', id, tool, args, timeoutSec),
+  },
 });
 
 // Only available on the local connect page.

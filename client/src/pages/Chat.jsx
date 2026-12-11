@@ -8,7 +8,7 @@ import Composer, { AttachmentChip } from '../components/Composer.jsx';
 import Markdown from '../components/Markdown.jsx';
 import ArtifactPreview, { CodeView } from '../components/ArtifactFrame.jsx';
 import { Icon } from '../components/icons.jsx';
-import { Badge, Button, ErrorState, IconButton, Input, Menu, Skeleton, Spinner, Tabs, Textarea, cx, useToast } from '../components/ui.jsx';
+import { Badge, Button, ErrorState, IconButton, Input, Menu, Skeleton, Spinner, Tabs, Textarea, cx, useDialog, useToast } from '../components/ui.jsx';
 import { useConversationActions, chatTitle } from '../components/Sidebar.jsx';
 import { t, tk } from '../i18n/index.js';
 import { getEffort } from '../lib/effort.js';
@@ -292,6 +292,7 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
   const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
+  const dialog = useDialog();
   const actions = useConversationActions();
   const [conv, setConv] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -339,6 +340,23 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
   };
   useEffect(() => scrollToBottom(), [messages]);
 
+  // The server asked this computer to run a tool in the chat's local folder.
+  const handleLocalRequest = async (evt) => {
+    const local = window.rongptDesktop?.local;
+    let payload = null;
+    if (!local) payload = { ok: false, output: 'This folder is on a computer that is reachable only from the RonGPT desktop app.' };
+    else if (evt.approval) {
+      const a = evt.call.args || {};
+      const go = await dialog.confirm({
+        title: t('Allow this action on your computer?'),
+        message: `${describeCall(evt.call)}\n\n${a.command || a.path || ''}`, confirmLabel: t('Allow'), danger: evt.call.name !== 'edit_file',
+      });
+      if (!go) payload = { ok: false, denied: true, output: 'The user denied this tool call.' };
+    }
+    if (!payload) payload = await local.run(evt.folder_id, evt.call.name, evt.call.args, evt.timeout_sec);
+    await api.post(`/api/agent/local/${evt.id}`, payload).catch(() => {});
+  };
+
   const runStream = async (url, body) => {
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
@@ -357,6 +375,8 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
         } else if (evt.type === 'assistant_start') {
           setMessages((list) => (list.some((x) => x.id === evt.message.id)
             ? list.map((x) => (x.id === evt.message.id ? { ...x, ...evt.message } : x)) : [...list, evt.message]));
+        } else if (evt.type === 'local_tool_request') {
+          await handleLocalRequest(evt);
         } else if (evt.type === 'status') {
           setActivity((a) => ({
             phase: evt.phase, round: evt.round, max: evt.max, call: evt.call || null,
@@ -445,9 +465,11 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
     setPanel({ lang, code, type: type === 'code' && lang === 'markdown' ? 'markdown' : type, messageId });
   }, []);
 
-  const changeFolder = async (workspaceId) => {
+  const changeFolder = async (f) => {
     try {
-      await api.patch(`/api/conversations/${id}`, { workspace_id: workspaceId });
+      await api.patch(`/api/conversations/${id}`, {
+        workspace_id: f?.kind === 'server' ? f.id : null, local_folder: f?.kind === 'local' ? { id: f.id, name: f.name } : null,
+      });
       await load();
     } catch (e) {
       toast.error(e);
@@ -473,7 +495,7 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
             {conv ? <button type="button" className="chat-title-btn" onClick={() => actions.rename(conv).then(load)}>{chatTitle(conv.title)}</button> : <Skeleton width={180} />}
           </div>
           {conv && !embedded && (
-            <FolderPicker value={conv.workspace_id} onChange={changeFolder} />
+            <FolderPicker value={conv.local_folder ? { kind: 'local', ...conv.local_folder } : conv.workspace_id ? { kind: 'server', id: conv.workspace_id } : null} onChange={changeFolder} />
           )}
           {conv && (
             <Menu align="end" trigger={<IconButton icon="dots" label={t('Conversation actions')} />} items={[
@@ -526,7 +548,7 @@ function NewChat() {
   const initialAttachments = location.state?.attach ? [location.state.attach] : undefined;
   const [modelId, setModelId] = useState(settings.default_model_id || null);
   const [project, setProject] = useState(null);
-  const [folderId, setFolderId] = useState(null);
+  const [folder, setFolder] = useState(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -538,7 +560,8 @@ function NewChat() {
     if (!aiConfigured) return;
     setBusy(true);
     try {
-      const conv = await api.post('/api/conversations', { project_id: projectId || null, model_id: modelId, workspace_id: folderId });
+      const conv = await api.post('/api/conversations', { project_id: projectId || null, model_id: modelId,
+        workspace_id: folder?.kind === 'server' ? folder.id : null, local_folder: folder?.kind === 'local' ? { id: folder.id, name: folder.name } : null });
       upsertConversation(conv);
       navigate(`/chat/${conv.id}`, { state: { initial: payload, created: true } });
     } catch (e) {
@@ -563,7 +586,7 @@ function NewChat() {
         )}
         <h1 className="welcome-title">{greeting(user?.name)}</h1>
         {!aiConfigured && <AiNotice />}
-        {aiConfigured && <div className="welcome-folder"><FolderPicker value={folderId} onChange={setFolderId} /></div>}
+        {aiConfigured && <div className="welcome-folder"><FolderPicker value={folder} onChange={setFolder} /></div>}
         <Composer ref={composerRef} onSend={start} disabled={!aiConfigured || busy} modelId={modelId} onModelChange={setModelId}
           projectId={projectId} autoFocus initialAttachments={initialAttachments} placeholder={aiConfigured ? t('How can I help you today?') : t('Chat is unavailable until an AI provider is configured')} />
         {aiConfigured && (

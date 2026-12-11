@@ -77,7 +77,9 @@ export async function buildSystemPrompt(userId, projectId, opts = {}) {
   if (opts.agent?.tools?.length) {
     const guides = Object.entries(GUIDES).filter(([tool]) => opts.agent.tools.includes(tool)).map(([, text]) => text);
     parts.push(`${AGENT_PROMPT}\nAvailable tools: ${opts.agent.tools.join(', ')}.${guides.length ? `\n${guides.join('\n')}` : ''}`);
-    if (opts.agent.workspace) {
+    if (opts.agent.local) {
+      parts.push(`You are working in the folder "${opts.agent.local.name}" on the user's own computer. File paths are relative to that folder; you cannot leave it. Read files before editing them and prefer edit_file for small changes. Use run_command (when available) for git, npm and similar; the user confirms commands on their computer.`);
+    } else if (opts.agent.workspace) {
       parts.push(`You are working in the code workspace "${opts.agent.workspace.name}". File paths are relative to the workspace root. Read files before editing them and prefer edit_file for small changes.`);
     }
   }

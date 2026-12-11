@@ -20,7 +20,7 @@ function publicStep(s) {
 
 function shapeConversation(c) {
   return {
-    id: c.id, title: c.title, project_id: c.project_id, workspace_id: c.workspace_id || null, model_id: c.model_id, pinned: Boolean(c.pinned),
+    id: c.id, title: c.title, project_id: c.project_id, workspace_id: c.workspace_id || null, local_folder: parseJson(c.local_folder, null), model_id: c.model_id, pinned: Boolean(c.pinned),
     archived: Boolean(c.archived), created_at: c.created_at, updated_at: c.updated_at, project_name: c.project_name,
   };
 }
@@ -53,6 +53,17 @@ async function attachmentRefs(userId, ids) {
   );
   if (rows.length !== ids.length) throw badRequest(tr('One or more attachments were not found.'));
   return rows.map((f) => ({ id: f.id, name: f.name, ext: f.ext, size: f.size, category: f.category, parse_status: f.parse_status }));
+}
+
+// Folder on the user's own computer: only an id and a display name are stored.
+// The path stays on that computer.
+function cleanLocalFolder(req, value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!req.user.permissions.includes('code.use')) throw badRequest(tr('Your role cannot use code workspaces.'));
+  const id = typeof value?.id === 'string' ? value.id.trim() : '';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw badRequest(tr('Invalid folder.'));
+  return JSON.stringify({ id, name: String(value.name || '').slice(0, 120) });
 }
 
 function titleFrom(text) {
@@ -119,7 +130,7 @@ async function streamAssistant(req, res, conversation, resolved, { userSeq, pref
     const tools = supportsTools(resolved.model) && ctx.userSettings.agent_tools_enabled !== false ? await availableTools(ctx) : [];
     const lastUser = await db().get("SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' AND seq <= ? ORDER BY seq DESC LIMIT 1", [conversation.id, userSeq]);
     const system = await buildSystemPrompt(user.id, conversation.project_id, {
-      query: lastUser?.content || '', agent: tools.length ? { tools: tools.map((t) => t.name), workspace: ctx.workspace } : null,
+      query: lastUser?.content || '', agent: tools.length ? { tools: tools.map((t) => t.name), workspace: ctx.workspace, local: ctx.local } : null,
     });
     const messages = await buildHistory(user.id, conversation.id, resolved.model.capabilities, userSeq, { withTools: tools.length > 0 });
     if (!messages.length) throw new Error(tr('There is no user message to respond to.'));
@@ -232,12 +243,13 @@ export function conversationsRouter() {
       const w = await db().get('SELECT id FROM workspaces WHERE id = ? AND user_id = ?', [input.workspace_id, req.user.id]);
       if (!w) throw badRequest(tr('Workspace not found.'));
     }
+    const local = cleanLocalFolder(req, req.body?.local_folder);
     const ts = Date.now();
     const id = uuid();
     await db().run(
-      `INSERT INTO conversations (id, user_id, project_id, workspace_id, title, model_id, pinned, archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
-      [id, req.user.id, input.project_id || null, input.workspace_id || null, input.title || 'New chat', input.model_id || null, ts, ts],
+      `INSERT INTO conversations (id, user_id, project_id, workspace_id, local_folder, title, model_id, pinned, archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+      [id, req.user.id, input.project_id || null, local ? null : input.workspace_id || null, local || null, input.title || 'New chat', input.model_id || null, ts, ts],
     );
     res.status(201).json(shapeConversation(await db().get('SELECT * FROM conversations WHERE id = ?', [id])));
   }));
@@ -265,10 +277,14 @@ export function conversationsRouter() {
       const w = await db().get('SELECT id FROM workspaces WHERE id = ? AND user_id = ?', [input.workspace_id, req.user.id]);
       if (!w) throw badRequest(tr('Workspace not found.'));
     }
+    const local = cleanLocalFolder(req, req.body?.local_folder);
     const next = { ...c, ...input };
+    if (local !== undefined) next.local_folder = local;
+    if (local) next.workspace_id = null;
+    else if (input.workspace_id) next.local_folder = null;
     if (input.title !== undefined && !input.title) next.title = 'Untitled chat';
-    await db().run('UPDATE conversations SET title = ?, pinned = ?, archived = ?, project_id = ?, model_id = ?, workspace_id = ? WHERE id = ?',
-      [next.title, next.pinned ? 1 : 0, next.archived ? 1 : 0, next.project_id || null, next.model_id || null, next.workspace_id || null, c.id]);
+    await db().run('UPDATE conversations SET title = ?, pinned = ?, archived = ?, project_id = ?, model_id = ?, workspace_id = ?, local_folder = ? WHERE id = ?',
+      [next.title, next.pinned ? 1 : 0, next.archived ? 1 : 0, next.project_id || null, next.model_id || null, next.workspace_id || null, next.local_folder || null, c.id]);
     res.json(shapeConversation(await db().get('SELECT * FROM conversations WHERE id = ?', [c.id])));
   }));
 

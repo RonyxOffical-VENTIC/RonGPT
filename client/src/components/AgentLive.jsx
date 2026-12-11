@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/store.jsx';
 import { Icon } from './icons.jsx';
-import { Button, Input, Menu, Modal, Spinner, cx, useToast } from './ui.jsx';
+import { Button, Input, Menu, Modal, Spinner, cx, useDialog, useToast } from './ui.jsx';
 import { describeCall, toolIcon } from '../lib/agent.js';
 import { t } from '../i18n/index.js';
 
@@ -129,32 +129,87 @@ export function useFolders(enabled = true) {
   return { folders, reload, setFolders };
 }
 
-// Chip + menu to choose the folder a chat works in.
+// Folders on this computer (desktop app only): the agent works in them directly.
+export const desktopLocal = () => (typeof window !== 'undefined' ? window.rongptDesktop?.local || null : null);
+
+function useLocalFolders() {
+  const local = desktopLocal();
+  const [list, setList] = useState([]);
+  const reload = useCallback(() => (local ? local.list().then(setList).catch(() => setList([])) : Promise.resolve()), [local]);
+  useEffect(() => { reload(); }, [reload]);
+  return { local, list, reload };
+}
+
+// value: null | { kind: 'server', id } | { kind: 'local', id, name }
 export function FolderPicker({ value, onChange, className }) {
   const { can } = useApp();
   const allowed = can('code.use');
+  const dialog = useDialog();
+  const toast = useToast();
   const { folders, reload } = useFolders(allowed);
+  const { local, list: localList, reload: reloadLocal } = useLocalFolders();
   const [creating, setCreating] = useState(false);
   if (!allowed) return null;
-  const current = folders?.find((f) => f.id === value) || null;
+  const currentServer = value?.kind === 'server' ? folders?.find((f) => f.id === value.id) : null;
+  const currentLocal = value?.kind === 'local' ? (localList.find((f) => f.id === value.id) || { name: value.name, category: '' }) : null;
+  const label = currentLocal?.name || currentServer?.name;
+  const category = currentLocal?.category || currentServer?.category;
+
+  const pickLocal = async () => {
+    try {
+      let f = await local.pick();
+      if (!f) return;
+      if (!f.category) {
+        const cat = await dialog.prompt({ title: t('Category (optional)'), label: t('Category'), required: false, confirmLabel: t('Save') });
+        if (cat?.trim()) f = (await local.setCategory(f.id, cat.trim())) || f;
+      }
+      reloadLocal();
+      onChange({ kind: 'local', id: f.id, name: f.name });
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  const changeCategory = async () => {
+    const cat = await dialog.prompt({ title: t('Category'), label: t('Category'), defaultValue: currentLocal?.category || '', required: false, confirmLabel: t('Save') });
+    if (cat === null) return;
+    await local.setCategory(value.id, cat.trim());
+    reloadLocal();
+  };
+
   const items = [{ label: t('No folder'), icon: 'close', onClick: () => onChange(null) }];
+  items.push('-', { label: t('On this computer'), disabled: true });
+  if (local) {
+    for (const [cat, list] of groupFolders(localList)) {
+      if (cat || localList.some((f) => f.category)) items.push({ label: categoryLabel(cat), disabled: true });
+      for (const f of list) {
+        items.push({
+          label: f.name, icon: value?.kind === 'local' && value.id === f.id ? 'check' : 'folder', disabled: !f.exists,
+          onClick: () => onChange({ kind: 'local', id: f.id, name: f.name }),
+        });
+      }
+    }
+    items.push({ label: t('Choose a folder on this computer…'), icon: 'plus', onClick: pickLocal });
+    if (value?.kind === 'local') items.push({ label: t('Change category…'), icon: 'edit', onClick: changeCategory });
+  } else items.push({ label: t('Only in the RonGPT desktop app'), disabled: true });
+  items.push('-', { label: t('On the server'), disabled: true });
   for (const [cat, list] of groupFolders(folders || [])) {
-    items.push('-', { label: categoryLabel(cat), disabled: true });
-    for (const f of list) items.push({ label: f.name, icon: f.id === value ? 'check' : 'folder', onClick: () => onChange(f.id) });
+    items.push({ label: categoryLabel(cat), disabled: true });
+    for (const f of list) items.push({ label: f.name, icon: value?.kind === 'server' && value.id === f.id ? 'check' : 'folder', onClick: () => onChange({ kind: 'server', id: f.id }) });
   }
-  items.push('-', { label: t('New folder…'), icon: 'plus', onClick: () => setCreating(true) });
+  items.push({ label: t('New folder…'), icon: 'plus', onClick: () => setCreating(true) });
   return (
     <>
       <Menu trigger={(
-        <button type="button" className={cx('folder-chip', current && 'is-set', className)} aria-label={t('Choose a folder for this chat')}>
+        <button type="button" className={cx('folder-chip', label && 'is-set', className)} aria-label={t('Choose a folder for this chat')}>
           <Icon name="folder" size={14} />
-          <span>{current ? current.name : t('Choose folder')}</span>
-          {current?.category && <small>{current.category}</small>}
+          <span>{label || t('Choose folder')}</span>
+          {category && <small>{category}</small>}
+          {value?.kind === 'local' && <small>{t('this computer')}</small>}
           <Icon name="chevronDown" size={12} />
         </button>
       )} items={items} />
       <FolderFormModal open={creating} onClose={() => setCreating(false)} categories={(folders || []).map((f) => f.category).filter(Boolean)}
-        onSaved={(w) => { reload(); onChange(w.id); }} />
+        onSaved={(w) => { reload(); onChange({ kind: 'server', id: w.id }); }} />
     </>
   );
 }

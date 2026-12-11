@@ -7,6 +7,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { audit } from '../lib/log.js';
 import { tr } from '../lib/i18n.js';
 import { decideApproval } from '../ai/agent.js';
+import { answerLocal } from '../ai/local.js';
 import { createMemory, MEMORY_CATEGORIES } from '../ai/tools/memory.js';
 import { getTool, listTools } from '../ai/tools/index.js';
 
@@ -39,6 +40,13 @@ export function agentRouter() {
     const out = await decideApproval(req, req.params.id, input.decision);
     if (out.error) throw new HttpError(out.error, out.message);
     res.json(out);
+  }));
+
+  // The desktop app's answer to a tool call that ran on the user's own computer.
+  r.post('/local/:id', ah(async (req, res) => {
+    const input = validate(req.body, { ok: v.bool(), output: v.text({ max: 300_000 }), denied: v.bool() });
+    if (!answerLocal(req.user.id, req.params.id, input)) throw new HttpError(404, tr('This request is no longer waiting for an answer.'));
+    res.json({ ok: true });
   }));
 
   r.get('/runs', ah(async (req, res) => {

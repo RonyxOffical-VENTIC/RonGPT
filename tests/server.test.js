@@ -210,6 +210,26 @@ class Client {
     return { status: res.status, body: await res.json().catch(() => null) };
   }
 
+  // Reads the stream event by event so a test can answer while the reply is still open.
+  async ndjsonLive(url, body, onEvent) {
+    const res = await this.req('POST', url, body);
+    const events = [];
+    let buf = '';
+    for await (const chunk of res.body) {
+      buf += Buffer.from(chunk).toString('utf8');
+      let nl;
+      while ((nl = buf.indexOf(String.fromCharCode(10))) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        const evt = JSON.parse(line);
+        events.push(evt);
+        await onEvent(evt);
+      }
+    }
+    return { status: res.status, events };
+  }
+
   async ndjson(url, body) {
     const res = await this.req('POST', url, body);
     const text = await res.text();
@@ -548,4 +568,74 @@ test('agent data tools create tables, documents and artifacts; folders carry cat
   assert.equal(moved.workspace_id, ws.id);
   assert.equal((await c.json('GET', `/api/conversations/${conv.id}`)).body.workspace.category, 'Work');
   assert.equal((await shared.member.json('PATCH', `/api/conversations/${conv.id}`, { workspace_id: ws.id })).status, 404);
+});
+
+test('chats can work in a folder on the user\'s computer through the desktop app', async () => {
+  const c = shared.admin;
+  const model = (await c.json('POST', '/api/admin/providers/models', {
+    provider_id: shared.providerId, name: 'Local model', model_identifier: 'test-model', capabilities: ['chat', 'tool_calling'],
+  })).body;
+  assert.equal((await c.json('POST', '/api/conversations', { local_folder: { id: 'bad id!' } })).status, 400);
+  const conv = (await c.json('POST', '/api/conversations', { model_id: model.id, local_folder: { id: 'f-1', name: 'Mein Projekt' } })).body;
+  assert.deepEqual(conv.local_folder, { id: 'f-1', name: 'Mein Projekt' });
+  assert.equal(conv.workspace_id, null);
+
+  const asDesktop = async (tool, args, answer) => {
+    const seen = [];
+    const run = await c.ndjsonLive(`/api/conversations/${conv.id}/messages`, { content: `TOOL:${tool}:${JSON.stringify(args)}`, model_id: model.id }, async (evt) => {
+      if (evt.type !== 'local_tool_request') return;
+      seen.push(evt);
+      // Another user cannot answer.
+      assert.equal((await shared.member.json('POST', `/api/agent/local/${evt.id}`, { ok: true, output: 'x' })).status, 404);
+      assert.equal((await c.json('POST', `/api/agent/local/${evt.id}`, answer)).status, 200);
+    });
+    return { seen, result: run.events.find((e) => e.type === 'tool_result'), done: run.events.find((e) => e.type === 'done') };
+  };
+
+  const w = await asDesktop('write_file', { path: 'a.txt', content: 'hi' }, { ok: true, output: 'Created a.txt (2 bytes).' });
+  assert.equal(w.seen.length, 1);
+  assert.equal(w.seen[0].folder_id, 'f-1');
+  assert.equal(w.seen[0].approval, false);
+  assert.equal(w.result.call.status, 'done');
+  assert.match(w.done.message.content, /Created a\.txt/);
+  assert.match(mock.bodies.find((b) => b.messages?.[0]?.role === 'system' && String(b.messages[0].content).includes('Mein Projekt'))?.messages[0].content || '', /on the user's own computer/);
+
+  const d = await asDesktop('delete_file', { path: 'a.txt' }, { ok: false, denied: true, output: 'The user denied this tool call.' });
+  assert.equal(d.seen[0].approval, true, 'deleting asks on the computer first');
+  assert.equal(d.result.call.status, 'denied');
+  const bad = await asDesktop('write_file', { content: 'no path' }, { ok: true, output: 'unused' });
+  assert.equal(bad.seen.length, 0, 'invalid arguments never reach the computer');
+  assert.equal(bad.result.call.status, 'error');
+  assert.equal((await c.json('POST', '/api/agent/local/does-not-exist', { ok: true })).status, 404);
+
+  // Switching to a server workspace drops the local folder.
+  const ws = (await c.json('POST', '/api/workspaces', { name: 'Srv' })).body;
+  const back = (await c.json('PATCH', `/api/conversations/${conv.id}`, { workspace_id: ws.id })).body;
+  assert.equal(back.local_folder, null);
+  assert.equal((await c.json('PATCH', `/api/conversations/${conv.id}`, { workspace_id: null, local_folder: null })).body.workspace_id, null);
+});
+
+test('desktop local tools stay inside the chosen folder', async () => {
+  const { runLocalTool } = (await import('node:module')).createRequire(import.meta.url)('../desktop/client/local-tools.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rongpt-local-'));
+  try {
+    const run = (tool, args) => runLocalTool(dir, tool, args, { timeoutMs: 20_000 });
+    assert.equal((await run('write_file', { path: 'src/a.txt', content: 'hello world' })).ok, true);
+    assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.txt'), 'utf8'), 'hello world');
+    assert.equal((await run('read_file', { path: 'src/a.txt' })).output, 'hello world');
+    assert.equal((await run('edit_file', { path: 'src/a.txt', search: 'world', replace: 'there' })).ok, true);
+    assert.match((await run('search_files', { query: 'THERE' })).output, /src\/a\.txt:1/);
+    assert.match((await run('list_files', {})).output, /src\/a\.txt/);
+    for (const bad of ['../x.txt', '/etc/x', 'C:/x.txt', 'src/../../x.txt']) assert.equal((await run('write_file', { path: bad, content: 'x' })).ok, false, bad);
+    assert.equal((await run('write_file', { path: '.git/config', content: 'x' })).ok, false);
+    assert.equal((await run('write_file', { path: '.GIT./hooks/pre-commit', content: 'x' })).ok, false);
+    const cmd = await run('run_command', { command: 'node -e "console.log(process.cwd())"' });
+    assert.match(cmd.output, /Exit code 0/);
+    assert.ok(cmd.output.toLowerCase().includes(path.basename(dir).toLowerCase()));
+    assert.equal((await run('delete_file', { path: 'src' })).ok, true);
+    assert.ok(!fs.existsSync(path.join(dir, 'src')));
+    assert.equal((await run('format_disk', {})).ok, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

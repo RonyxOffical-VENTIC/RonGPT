@@ -84,6 +84,17 @@ export const MIGRATIONS = [
       }
     },
   },
+  {
+    id: '005_local_folders',
+    description: "Folders on the user's own computer for chats",
+    async up(db) {
+      try {
+        await db.get('SELECT local_folder FROM conversations WHERE 1 = 0');
+      } catch {
+        await db.exec(`ALTER TABLE conversations ADD COLUMN local_folder ${db.dialect === 'mysql' ? 'LONGTEXT' : 'TEXT'}`);
+      }
+    },
+  },
 ];
 
 export async function ensureMigrationsTable(db) {

@@ -4,6 +4,8 @@ const { app, BrowserWindow, Menu, shell, dialog, ipcMain, session } = require('e
 const path = require('node:path');
 const fs = require('node:fs');
 const { strings, format } = require('./strings.cjs');
+const { runLocalTool } = require('./local-tools.cjs');
+const crypto = require('node:crypto');
 
 let autoUpdater = null;
 try {
@@ -234,6 +236,67 @@ ipcMain.handle('connect', async (e, input) => {
 ipcMain.handle('change-server', () => showConnect('', config.serverUrl));
 ipcMain.handle('retry', (e) => (fromLocalPage(e) ? openServer() : null));
 ipcMain.handle('strings', () => L());
+
+// ---- Local folders: chosen on this computer, used by the agent through the web app ----
+// Only pages from the connected RonGPT server may use them. The server sends
+// tool calls; the folder path never leaves this computer.
+const FOLDERS = () => path.join(app.getPath('userData'), 'local-folders.json');
+const loadFolders = () => {
+  try {
+    const list = JSON.parse(fs.readFileSync(FOLDERS(), 'utf8'));
+    return Array.isArray(list) ? list.filter((f) => f && f.id && f.path) : [];
+  } catch {
+    return [];
+  }
+};
+const saveFolders = (list) => fs.writeFileSync(FOLDERS(), JSON.stringify(list, null, 2));
+const publicFolder = (f) => ({ id: f.id, name: f.name, category: f.category || '', exists: fs.existsSync(f.path) });
+function fromServerPage(e) {
+  try {
+    return new URL(e.senderFrame?.url || '').origin === new URL(config.serverUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+ipcMain.handle('local:list', (e) => (fromServerPage(e) ? loadFolders().map(publicFolder) : []));
+ipcMain.handle('local:pick', async (e, category) => {
+  if (!fromServerPage(e)) return null;
+  const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'], title: L().pickFolder });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = r.filePaths[0];
+  const list = loadFolders();
+  let f = list.find((x) => path.resolve(x.path) === path.resolve(dir));
+  if (!f) {
+    f = { id: crypto.randomUUID(), name: path.basename(dir) || dir, path: dir, category: '' };
+    list.push(f);
+  }
+  if (typeof category === 'string') f.category = category.slice(0, 60);
+  saveFolders(list);
+  return publicFolder(f);
+});
+ipcMain.handle('local:set-category', (e, id, category) => {
+  if (!fromServerPage(e)) return null;
+  const list = loadFolders();
+  const f = list.find((x) => x.id === id);
+  if (!f) return null;
+  f.category = String(category || '').slice(0, 60);
+  saveFolders(list);
+  return publicFolder(f);
+});
+ipcMain.handle('local:forget', (e, id) => {
+  if (fromServerPage(e)) saveFolders(loadFolders().filter((x) => x.id !== id));
+});
+ipcMain.handle('local:reveal', (e, id) => {
+  const f = fromServerPage(e) && loadFolders().find((x) => x.id === id);
+  if (f && fs.existsSync(f.path)) shell.openPath(f.path);
+});
+ipcMain.handle('local:run', async (e, id, tool, args, timeoutSec) => {
+  if (!fromServerPage(e)) return { ok: false, output: 'Not allowed.' };
+  const f = loadFolders().find((x) => x.id === id);
+  if (!f) return { ok: false, output: L().folderMissing };
+  return runLocalTool(f.path, String(tool), args && typeof args === 'object' ? args : {}, { timeoutMs: Math.min(600, Math.max(5, Number(timeoutSec) || 60)) * 1000 });
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

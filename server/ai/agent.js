@@ -11,8 +11,9 @@ import { tr } from '../lib/i18n.js';
 import { getAppSettings, getUserSettings } from '../lib/settings.js';
 import { streamCompletion, supportsTools } from './registry.js';
 import { stepsToTurns } from './context.js';
-import { availableTools, executeTool, getTool, requiresApproval, toolSpecs } from './tools/index.js';
+import { availableTools, executeTool, getTool, requiresApproval, toolSpecs, truncate, validateArgs } from './tools/index.js';
 import { workspaceRoot } from './tools/workspace.js';
+import { LOCAL_TOOLS, requestLocal } from './local.js';
 
 export const APPROVAL_TTL_MS = 24 * 3600_000;
 
@@ -29,13 +30,15 @@ export async function notify(userId, { type, title, body = null, link = null }) 
 export async function toolContext(user, conversation, { signal } = {}) {
   const [app, userSettings] = await Promise.all([getAppSettings(), getUserSettings(user.id)]);
   let workspace = null;
-  if (conversation?.workspace_id) {
+  // A folder on the user's computer replaces the server workspace.
+  const local = parseJson(conversation?.local_folder, null);
+  if (!local?.id && conversation?.workspace_id) {
     const ws = await db().get('SELECT id, name FROM workspaces WHERE id = ? AND user_id = ?', [conversation.workspace_id, user.id]);
     if (ws) workspace = { id: ws.id, name: ws.name, root: workspaceRoot(user.id, ws.id, { create: true }) };
   }
   return {
     user: { id: user.id, name: user.name, email: user.email, permissions: user.permissions || [] },
-    conversation, workspace, app, userSettings, signal,
+    conversation, workspace, local: local?.id ? { id: String(local.id), name: String(local.name || '') } : null, app, userSettings, signal,
   };
 }
 
@@ -131,6 +134,27 @@ export async function runAgentLoop({
         call.status = 'error';
         call.output = tr('The tool "{name}" is not available in this conversation.', { name: call.name });
         send({ type: 'tool_result', call: publicCall(call) });
+        continue;
+      }
+      if (ctx.local && LOCAL_TOOLS.has(tool.name)) {
+        // Runs on the user's computer; approval is asked there, inside this same stream.
+        const problem = validateArgs(tool.input_schema, call.args);
+        let r;
+        if (problem) r = { ok: false, output: problem };
+        else {
+          const timeoutMs = Math.min(600, Math.max(5, Number(app.terminal_timeout_sec) || 60)) * 1000;
+          const started = Date.now();
+          r = await requestLocal({
+            send, userId: ctx.user.id, signal, folder: ctx.local, call, label: tool.label || tool.name,
+            approval: await requiresApproval(tool, call.args, ctx), timeoutMs: tool.name === 'run_command' ? timeoutMs : 30_000,
+          });
+          r.ms = Date.now() - started;
+        }
+        call.status = r.denied ? 'denied' : r.ok ? 'done' : 'error';
+        call.output = truncate(r.output || '');
+        call.ms = r.ms;
+        send({ type: 'tool_result', call: publicCall(call) });
+        await audit(req, `tool.${call.name}`, { targetType: 'conversation', targetId: conversation.id, details: { ok: r.ok, ms: r.ms, local: true } });
         continue;
       }
       if (await requiresApproval(tool, call.args, ctx)) {

@@ -155,6 +155,7 @@ export const TABLES = [
       col('title', 'str', { notnull: true }),
       col('model_id', 'id'),
       col('workspace_id', 'id'),
+      col('local_folder', 'text'),
       col('pinned', 'bool', { notnull: true, default: 0 }),
       col('archived', 'bool', { notnull: true, default: 0 }),
       col('created_at', 'big', { notnull: true }),

@@ -88,7 +88,7 @@ registerTool({
   permission: 'agent.terminal',
   risk: 'approval',
   timeout_ms: 610_000,
-  available: (ctx) => Boolean(ctx.workspace && ctx.app.terminal_enabled),
+  available: (ctx) => Boolean((ctx.workspace || ctx.local) && ctx.app.terminal_enabled),
   needsApproval: ({ command }, ctx) => !isAllowlisted(command, ctx.app.terminal_allowlist),
   handler: async ({ command }, ctx) => {
     const timeoutMs = Math.min(600, Math.max(5, Number(ctx.app.terminal_timeout_sec) || 60)) * 1000;

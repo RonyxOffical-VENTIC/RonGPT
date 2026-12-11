@@ -179,7 +179,8 @@ export function searchFiles(root, query, { max = 100 } = {}) {
 }
 
 // ---- Tools ----
-const needsWorkspace = (ctx) => Boolean(ctx.workspace);
+// A server workspace or a folder on the user's computer (run by the desktop app).
+const needsWorkspace = (ctx) => Boolean(ctx.workspace || ctx.local);
 const P = (description) => ({ type: 'string', description });
 
 registerTool({
