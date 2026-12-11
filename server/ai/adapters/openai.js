@@ -120,6 +120,9 @@ export const openaiAdapter = {
       const choice = j.choices?.[0];
       const delta = choice?.delta?.content;
       if (delta) yield { type: 'text', text: delta };
+      // Reasoning models stream their thinking separately (field name varies by provider).
+      const thought = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
+      if (typeof thought === 'string' && thought) yield { type: 'reasoning', text: thought };
       // Tool calls arrive in fragments keyed by index; arguments are concatenated JSON.
       for (const tc of choice?.delta?.tool_calls || []) {
         const i = tc.index ?? calls.length;
@@ -127,6 +130,7 @@ export const openaiAdapter = {
         if (tc.id) acc.id = tc.id;
         if (tc.function?.name) acc.name += tc.function.name;
         if (tc.function?.arguments) acc.args += tc.function.arguments;
+        if (acc.name) yield { type: 'tool_progress', name: acc.name, chars: acc.args.length };
       }
       if (choice?.finish_reason) stopReason = choice.finish_reason;
       if (j.usage) yield { type: 'usage', usage: j.usage };

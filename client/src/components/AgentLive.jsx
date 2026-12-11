@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { useApp } from '../lib/store.jsx';
 import { Icon } from './icons.jsx';
 import { Button, Input, Menu, Modal, Spinner, cx, useDialog, useToast } from './ui.jsx';
-import { describeCall, toolIcon } from '../lib/agent.js';
+import { describeCall, fmtTokens, toolIcon } from '../lib/agent.js';
 import { t } from '../i18n/index.js';
 
 function useElapsed(since) {
@@ -17,25 +17,40 @@ function useElapsed(since) {
   return Math.max(0, Math.round((now - since) / 1000));
 }
 
-// One line under the streaming reply: what is happening and for how long.
+// One line under the streaming reply: what is happening, tokens and time.
 export function LiveStatus({ activity }) {
-  const seconds = useElapsed(activity.since);
+  const seconds = useElapsed(activity.started || activity.since);
   let icon = 'sparkle';
   let text;
   if (activity.phase === 'tool') {
     icon = toolIcon(activity.call?.name);
     text = describeCall(activity.call);
+  } else if (activity.phase === 'preparing') {
+    icon = toolIcon(activity.preparing?.name);
+    const kb = activity.preparing?.chars ? ` (${(activity.preparing.chars / 1024).toFixed(1)} KB)` : '';
+    text = `${t('Preparing {tool}', { tool: t(activity.preparing?.label || 'action') })}${kb}`;
   } else if (activity.phase === 'writing') text = t('Writing the answer');
   else text = activity.round > 1 ? t('Thinking about the next step') : t('Thinking');
+  const outTokens = (activity.outTokens || 0) + Math.round(((activity.chars || 0) + (activity.argChars || 0)) / 4);
   return (
-    <div className="live-status" role="status" aria-live="polite">
-      <Spinner size={13} />
-      <Icon name={icon} size={14} />
-      <span className="live-status-text">{text}…</span>
-      {activity.round > 0 && activity.max > 0 && activity.phase !== 'writing' && (
-        <span className="live-status-meta">{t('Step {round} of {max}', { round: activity.round, max: activity.max })}</span>
+    <div className="live-wrap">
+      <div className="live-status" role="status" aria-live="polite">
+        <Spinner size={13} />
+        <Icon name={icon} size={14} />
+        <span className="live-status-text">{text}…</span>
+        {activity.round > 0 && activity.max > 0 && activity.phase !== 'writing' && (
+          <span className="live-status-meta">{t('Step {round} of {max}', { round: activity.round, max: activity.max })}</span>
+        )}
+        {activity.inTokens > 0 && <span className="live-status-meta" title={t('Input tokens')}>↑ {fmtTokens(activity.inTokens)}</span>}
+        <span className="live-status-meta" title={t('Output tokens (estimated while streaming)')}>↓ {fmtTokens(outTokens)} {t('tokens')}</span>
+        <span className="live-status-meta">{seconds} s</span>
+      </div>
+      {activity.thinking && (
+        <details className="live-thinking">
+          <summary>{t('Thinking process')}</summary>
+          <pre>{activity.thinking}</pre>
+        </details>
       )}
-      <span className="live-status-meta">{seconds} s</span>
     </div>
   );
 }

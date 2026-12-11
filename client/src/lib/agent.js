@@ -73,3 +73,50 @@ export function latestPlan(steps) {
   return plan && plan.map((p) => ({ title: String(p?.title ?? p ?? '').slice(0, 120), status: ['done', 'in_progress'].includes(p?.status) ? p.status : 'pending' }));
 }
 
+
+export function fmtTokens(n) {
+  const x = Math.max(0, Math.round(Number(n) || 0));
+  return x < 1000 ? String(x) : `${(x / 1000).toFixed(x < 10_000 ? 1 : 0)}k`;
+}
+
+// Input and output tokens from a provider usage object (OpenAI or Anthropic shape).
+export function usageTokens(u) {
+  if (!u) return null;
+  const input = u.prompt_tokens ?? u.input_tokens ?? 0;
+  const output = u.completion_tokens ?? u.output_tokens ?? 0;
+  return input || output ? { input, output } : null;
+}
+
+const countLines = (s) => {
+  const lines = String(s ?? '').split('\n');
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  return lines;
+};
+
+// What a write_file / edit_file call changes, derived from its arguments.
+export function fileChange(call) {
+  const a = call?.args || {};
+  if (!['write_file', 'edit_file'].includes(call?.name) || typeof a.path !== 'string') return null;
+  if (call.name === 'write_file') {
+    const added = countLines(a.content);
+    const kind = call.output == null ? 'writing' : /^(Created|Erstellt)/.test(call.output) ? 'created' : 'updated';
+    return { path: a.path, kind, added, removed: [] };
+  }
+  return { path: a.path, kind: 'edited', added: countLines(a.replace), removed: countLines(a.search) };
+}
+
+// Files changed in a message (successful calls only), totals per path.
+export function changedFiles(steps) {
+  const map = new Map();
+  for (const s of steps || []) {
+    for (const c of s.calls || []) {
+      const f = c.status === 'done' ? fileChange(c) : null;
+      if (!f) continue;
+      const cur = map.get(f.path) || { path: f.path, added: 0, removed: 0 };
+      cur.added += f.added.length;
+      cur.removed += f.removed.length;
+      map.set(f.path, cur);
+    }
+  }
+  return [...map.values()];
+}

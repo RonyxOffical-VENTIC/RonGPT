@@ -92,11 +92,15 @@ export const anthropicAdapter = {
         continue;
       }
       if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') yield { type: 'text', text: j.delta.text };
+      else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') yield { type: 'reasoning', text: j.delta.thinking || '' };
       else if (j.type === 'content_block_start' && j.content_block?.type === 'tool_use') {
         blocks.set(j.index, { id: j.content_block.id, name: j.content_block.name, json: '' });
       } else if (j.type === 'content_block_delta' && j.delta?.type === 'input_json_delta') {
         const b = blocks.get(j.index);
-        if (b) b.json += j.delta.partial_json || '';
+        if (b) {
+          b.json += j.delta.partial_json || '';
+          yield { type: 'tool_progress', name: b.name, chars: b.json.length };
+        }
       } else if (j.type === 'content_block_stop' && blocks.has(j.index)) {
         const b = blocks.get(j.index);
         blocks.delete(j.index);

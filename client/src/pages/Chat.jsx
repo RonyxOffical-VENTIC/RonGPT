@@ -12,7 +12,8 @@ import { Badge, Button, ErrorState, IconButton, Input, Menu, Skeleton, Spinner, 
 import { useConversationActions, chatTitle } from '../components/Sidebar.jsx';
 import { t, tk } from '../i18n/index.js';
 import { getEffort } from '../lib/effort.js';
-import { describeCall, latestPlan, resultLink, toolIcon } from '../lib/agent.js';
+import { describeCall, fmtTokens, latestPlan, resultLink, toolIcon, usageTokens } from '../lib/agent.js';
+import { CallList, FilesSummary } from '../components/AgentSteps.jsx';
 import { FolderPicker, LiveStatus, PlanCard } from '../components/AgentLive.jsx';
 
 // Applies streamed agent events to the message being generated.
@@ -238,6 +239,7 @@ function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOp
   const openCode = useCallback((b) => onOpenCode({ ...b, messageId: m.id }), [onOpenCode, m.id]);
   const hasSteps = m.steps?.some((s) => s.calls?.length);
   const plan = useMemo(() => latestPlan(m.steps), [m.steps]);
+  const tokens = usageTokens(m.usage);
   const live = m.status === 'streaming' && isLast && streaming && activity;
   return (
     <div className="msg msg-assistant">
@@ -245,10 +247,12 @@ function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOp
       {hasSteps ? m.steps.map((s, i) => (
         <div key={i} className="agent-step">
           {s.text && <Markdown content={s.text} onOpenCode={openCode} />}
-          {s.calls.filter((c) => c.name !== 'update_plan' || c.status === 'error').map((c) => <ToolCall key={c.id} call={c} disabled={streaming} onDecide={(call, d) => onDecide(m, call, d)} />)}
+          <CallList calls={s.calls.filter((c) => c.name !== 'update_plan' || c.status === 'error')}
+            renderCall={(c) => <ToolCall key={c.id} call={c} disabled={streaming} onDecide={(call, d) => onDecide(m, call, d)} />} />
         </div>
       )) : m.content ? <Markdown content={m.content} onOpenCode={openCode} /> : null}
       {live && <LiveStatus activity={activity} />}
+      {hasSteps && m.status !== 'streaming' && <FilesSummary steps={m.steps} />}
       {m.status === 'stopped' && <div className="msg-note">{t('Generation stopped.')}</div>}
       {m.status === 'awaiting_approval' && <div className="msg-note">{t('Waiting for your approval. The agent continues after you answer every request.')}</div>}
       {m.error && m.status !== 'error' && <div className="msg-note">{m.error}</div>}
@@ -275,8 +279,8 @@ function AssistantMessage({ m, isLast, streaming, onRegenerate, onFeedback, onOp
           {!streaming && <IconButton icon="refresh" label={t('Regenerate')} onClick={() => onRegenerate(m)} />}
           <IconButton icon="thumbUp" label={t('Good response')} active={m.feedback === 1} onClick={() => onFeedback(m, m.feedback === 1 ? 0 : 1)} />
           <IconButton icon="thumbDown" label={t('Bad response')} active={m.feedback === -1} onClick={() => onFeedback(m, m.feedback === -1 ? 0 : -1)} />
-          {(modelName || settings.show_timestamps) && (
-            <span className="msg-time">{[modelName, settings.show_timestamps && dateTime(m.created_at)].filter(Boolean).join(' · ')}</span>
+          {(modelName || settings.show_timestamps || tokens) && (
+            <span className="msg-time">{[modelName, tokens && `↑ ${fmtTokens(tokens.input)} · ↓ ${fmtTokens(tokens.output)} ${t('tokens')}`, settings.show_timestamps && dateTime(m.created_at)].filter(Boolean).join(' · ')}</span>
           )}
         </div>
       )}
@@ -361,7 +365,7 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     setStreaming(true);
-    setActivity({ phase: 'thinking', round: 0, max: 0, since: Date.now() });
+    setActivity({ phase: 'thinking', round: 0, max: 0, since: Date.now(), started: Date.now(), chars: 0, argChars: 0, inTokens: 0, outTokens: 0, thinking: '' });
     setNotConfigured(false);
     stickRef.current = true;
     let autoOpened = false;
@@ -379,10 +383,20 @@ export function Conversation({ id, embedded = false, onTurnEnd }) {
           await handleLocalRequest(evt);
         } else if (evt.type === 'status') {
           setActivity((a) => ({
-            phase: evt.phase, round: evt.round, max: evt.max, call: evt.call || null,
+            ...a, phase: evt.phase, round: evt.round, max: evt.max, call: evt.call || null, preparing: null, argChars: 0,
+            thinking: evt.phase === 'thinking' ? '' : a?.thinking,
             since: a && a.phase === evt.phase && a.call?.id === evt.call?.id ? a.since : Date.now(),
           }));
+        } else if (evt.type === 'thinking') {
+          setActivity((a) => a && ({ ...a, thinking: `${a.thinking || ''}${evt.text}`.slice(-8000), chars: a.chars + evt.text.length }));
+        } else if (evt.type === 'tool_progress') {
+          setActivity((a) => a && ({ ...a, phase: 'preparing', preparing: { name: evt.name, label: evt.label, chars: evt.chars }, argChars: evt.chars }));
+        } else if (evt.type === 'usage') {
+          const u = usageTokens(evt.usage);
+          if (u) setActivity((a) => a && ({ ...a, inTokens: u.input, outTokens: u.output, chars: 0, argChars: 0 }));
         } else if (evt.type === 'delta' || evt.type === 'tool_call' || evt.type === 'tool_result' || evt.type === 'approval_required') {
+          if (evt.type === 'delta') setActivity((a) => a && ({ ...a, phase: 'writing', chars: a.chars + evt.text.length }));
+          else if (evt.type === 'tool_call') setActivity((a) => a && ({ ...a, chars: a.chars + a.argChars, argChars: 0 }));
           setMessages((list) => {
             const copy = [...list];
             const last = copy[copy.length - 1];

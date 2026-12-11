@@ -108,6 +108,7 @@ export async function runAgentLoop({
     const cur = { text: '', calls: [] };
     steps.push(cur);
     const messages = [...baseHistory, ...stepsToTurns(steps.slice(0, -1))];
+    let lastProgress = 0;
     send({ type: 'status', phase: 'thinking', round, max: maxSteps });
     for await (const evt of streamCompletion({ resolved, messages, system, signal, tools: specs })) {
       if (evt.type === 'text') {
@@ -117,7 +118,18 @@ export async function runAgentLoop({
         const call = { id: String(evt.id || uuid()).slice(0, 120), name: String(evt.name || ''), args: evt.args || {}, status: 'running' };
         cur.calls.push(call);
         send({ type: 'tool_call', call: publicCall(call) });
-      } else if (evt.type === 'usage') usage = addUsage(usage, evt.usage);
+      } else if (evt.type === 'reasoning') {
+        send({ type: 'thinking', text: evt.text });
+      } else if (evt.type === 'tool_progress') {
+        // Throttled: a long file argument arrives in many small fragments.
+        if (Date.now() - lastProgress > 400) {
+          lastProgress = Date.now();
+          send({ type: 'tool_progress', name: evt.name, label: getTool(evt.name)?.label || evt.name, chars: evt.chars });
+        }
+      } else if (evt.type === 'usage') {
+        usage = addUsage(usage, evt.usage);
+        send({ type: 'usage', usage });
+      }
     }
     if (!cur.calls.length || signal.aborted) break;
 
